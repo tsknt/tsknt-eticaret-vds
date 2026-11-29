@@ -1,0 +1,160 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1795163607614,
+      "tag": "0000_ecommerce_core_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795165256313,
+      "tag": "0001_product_images_storage_policies",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795165267489,
+      "tag": "0002_product_images_storage_read",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795165988483,
+      "tag": "0003_checkout_orders",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795166828490,
+      "tag": "0004_phase_d_admin_modules",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795167462564,
+      "tag": "0005_multi_sector_products",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795167945247,
+      "tag": "0006_store_theme_config",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795168244912,
+      "tag": "0007_customer_account",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795172170737,
+      "tag": "0008_virtual_pos_payments",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795172639522,
+      "tag": "0009_set_admin_role",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795177117681,
+      "tag": "0010_add_paytr_payment_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795177137750,
+      "tag": "0011_fix_paytr_link_order_items",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1795211631441,
+      "tag": "0012_add_hongo_homepage_content_v2",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1795240003458,
+      "tag": "0013_add_product_filter_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1795242194719,
+      "tag": "0014_add_navigation_menus_and_homepage_sections",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1795256880383,
+      "tag": "0015_phase1_legal_pages_contact_bank",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1795258747207,
+      "tag": "0016_add_phase2_invoice_campaigns_abandoned_carts",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795258902687,
+      "tag": "0017_add_campaign_engine_and_checkout_phase2",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795345104512,
+      "tag": "0018_grant_phase2_function_service_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795345154704,
+      "tag": "0019_enforce_required_campaign_rule_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1795503320630,
+      "tag": "0020_phase3_settings_costs_and_metrics",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1795503350848,
+      "tag": "0021_phase3_staff_rbac",
+      "breakpoints": true
+    }
+  ]
+}

@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "events": {
+    "project.homepage_product_clicked": {
+      "event_schema_version": 1,
+      "description": "Bir ziyaretçi ana sayfadaki ürün karuseli veya koleksiyon tabları içindeki bir ürünün detay bağlantısını tıkladığında tetiklenir.",
+      "privacy": {
+        "contains_pii": false,
+        "purpose": "product_analytics"
+      },
+      "properties_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "product_id",
+          "section_id",
+          "section_type"
+        ],
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "section_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "section_type": {
+            "type": "string",
+            "enum": [
+              "product_carousel",
+              "collection_tabs"
+            ]
+          }
+        }
+      }
+    },
+    "project.menu_link_clicked": {
+      "event_schema_version": 1,
+      "description": "Bir ziyaretçi header, mega menü, mobil menü veya footer üzerindeki yönetilen bir menü bağlantısını tıkladığında tetiklenir.",
+      "privacy": {
+        "contains_pii": false,
+        "purpose": "product_analytics"
+      },
+      "properties_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "menu_item_id",
+          "menu_location",
+          "destination_type"
+        ],
+        "properties": {
+          "menu_item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "menu_location": {
+            "type": "string",
+            "enum": [
+              "header",
+              "footer"
+            ]
+          },
+          "destination_type": {
+            "type": "string",
+            "enum": [
+              "internal",
+              "external"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

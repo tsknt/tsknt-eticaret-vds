@@ -1,0 +1,97 @@
+export type HomepageConfig = {
+  featuredTitle: string;
+  featuredSubtitle: string;
+  featuredProductCount: 5 | 10;
+  blogTitle: string;
+  blogSubtitle: string;
+  newsletterTitle: string;
+  instagramHandle: string;
+  instagramUrl: string;
+  header_logo_height: number;
+  footer_logo_height: number;
+  email_templates?: unknown;
+};
+
+export const DEFAULT_HOMEPAGE: HomepageConfig = {
+  featuredTitle: "Öne Çıkan Ürünler",
+  featuredSubtitle: "En popüler trendleri takip edin",
+  featuredProductCount: 10,
+  blogTitle: "Moda Blogu",
+  blogSubtitle: "En yeni ve ilham veren yazılar",
+  newsletterTitle: "%30 indirim için abone olun!",
+  instagramHandle: "Mağazam",
+  instagramUrl: "https://www.instagram.com/",
+  header_logo_height: 40,
+  footer_logo_height: 48,
+};
+
+const record = (value: unknown): Record<string, unknown> =>
+  value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+const text = (value: unknown, fallback: string) => typeof value === "string" && value.trim() ? value.trim() : fallback;
+const logoHeight = (value: unknown, fallback: number) => {
+  if (value === null || value === undefined || value === "") return fallback;
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.min(120, Math.max(24, Math.round(n))) : fallback;
+};
+
+/** Keeps stored homepage copy complete and restricts the product rail to the two Hongo layouts. */
+export function normalizeHomepage(raw: unknown): HomepageConfig {
+  const r = record(raw);
+  return {
+    ...(r["email_templates"] !== undefined ? { email_templates: r["email_templates"] } : {}),
+    featuredTitle: text(r["featuredTitle"], DEFAULT_HOMEPAGE.featuredTitle),
+    featuredSubtitle: text(r["featuredSubtitle"], DEFAULT_HOMEPAGE.featuredSubtitle),
+    featuredProductCount: r["featuredProductCount"] === 5 ? 5 : 10,
+    blogTitle: text(r["blogTitle"], DEFAULT_HOMEPAGE.blogTitle),
+    blogSubtitle: text(r["blogSubtitle"], DEFAULT_HOMEPAGE.blogSubtitle),
+    newsletterTitle: text(r["newsletterTitle"], DEFAULT_HOMEPAGE.newsletterTitle),
+    instagramHandle: text(r["instagramHandle"], DEFAULT_HOMEPAGE.instagramHandle),
+    instagramUrl: text(r["instagramUrl"], DEFAULT_HOMEPAGE.instagramUrl),
+    header_logo_height: logoHeight(r["header_logo_height"], DEFAULT_HOMEPAGE.header_logo_height),
+    footer_logo_height: logoHeight(r["footer_logo_height"], DEFAULT_HOMEPAGE.footer_logo_height),
+  };
+}
+
+export type BannerContent = {
+  layout: "wide" | "tall" | "small";
+  description: string;
+  ends_at: string;
+  image_only: boolean;
+};
+
+export function normalizeBannerContent(raw: unknown): BannerContent {
+  const r = record(raw);
+  return {
+    layout: r["layout"] === "wide" || r["layout"] === "tall" ? r["layout"] : "small",
+    description: typeof r["description"] === "string" ? r["description"] : "",
+    ends_at: typeof r["ends_at"] === "string" ? r["ends_at"] : "",
+    image_only: r["image_only"] === true,
+  };
+}
+
+export type CountdownParts = { days: number; hours: number; minutes: number; seconds: number };
+
+/** Calendar-independent countdown used by the deal banner; expired or invalid dates read as zero. */
+export function countdownParts(endsAt: string, now: number): CountdownParts {
+  const end = new Date(endsAt).getTime();
+  const diff = Number.isFinite(end) ? Math.max(0, end - now) : 0;
+  return {
+    days: Math.floor(diff / 86_400_000),
+    hours: Math.floor((diff % 86_400_000) / 3_600_000),
+    minutes: Math.floor((diff % 3_600_000) / 60_000),
+    seconds: Math.floor((diff % 60_000) / 1000),
+  };
+}
+
+export function isoToDateTimeLocal(value: string): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+export function dateTimeLocalToIso(value: string): string {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : "";
+}

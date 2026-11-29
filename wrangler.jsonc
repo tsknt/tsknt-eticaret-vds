@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json.schemastore.org/wrangler.json",
+  "name": "tsknt-eticaret-cekirdek",
+  "main": "./src/server.ts",
+  "compatibility_date": "2026-01-01",
+  "triggers": {
+    "crons": ["0 */3 * * *"]
+  }
+}

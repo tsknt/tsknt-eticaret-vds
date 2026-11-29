@@ -1,0 +1,403 @@
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Heart, Mail, Phone, Search, ShoppingBag, User, Menu } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { useCart } from "@/lib/cart";
+import { navigationMenuQuery, productsQuery, useStoreSettings } from "@/lib/store-data";
+import { formatTRY } from "@/lib/format";
+import { buildNavigationTree } from "@/lib/navigation";
+import { CartDrawer } from "./CartDrawer";
+import { StoreFooter } from "./StoreFooter";
+import { MenuLink } from "./MenuLink";
+import { MarketingPixels } from "./MarketingPixels";
+import { WhatsAppFloatingButton } from "./WhatsAppButtons";
+import { DEFAULT_WHATSAPP_GREETING, normalizeWhatsAppPosition } from "@/lib/whatsapp";
+import { normalizeHomepage } from "@/lib/homepage";
+import { normalizeStoreName } from "@/lib/store-head";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
+import { themeVars, varsToCss } from "@/lib/theme";
+import { useStoreTheme } from "@/lib/theme/use-theme";
+
+export function StoreLayout({ children }: { children: ReactNode }) {
+  const theme = useStoreTheme();
+  const css = `:root{${varsToCss(themeVars(theme))}}body{font-family:var(--theme-font-body)}h1,h2,h3,h4{font-family:var(--theme-font-heading)}`;
+  return (
+    <div className="flex min-h-screen flex-col bg-background text-foreground">
+      <style dangerouslySetInnerHTML={{ __html: css }} />
+      {theme.sections_visibility.showAnnouncement && <AnnouncementBar />}
+      <StoreHeader />
+      <main className="flex-1">{children}</main>
+      <StoreFooter />
+      <CartDrawer />
+      <MarketingPixels />
+      <StoreWhatsAppFloating />
+    </div>
+  );
+}
+
+/** Floating WhatsApp support button; renders only when enabled and a valid number is saved in admin settings. */
+function StoreWhatsAppFloating() {
+  const { data } = useStoreSettings();
+  if (!data?.whatsapp_floating_enabled || !data.whatsapp_phone) return null;
+  return (
+    <WhatsAppFloatingButton
+      phone={data.whatsapp_phone}
+      greeting={data.whatsapp_greeting || DEFAULT_WHATSAPP_GREETING}
+      position={normalizeWhatsAppPosition(data.whatsapp_position)}
+    />
+  );
+}
+
+function AnnouncementBar() {
+  const { data } = useStoreSettings();
+  return (
+    <div className="bg-primary text-primary-foreground">
+      <div className="container-store flex h-9 items-center justify-between text-xs">
+        <div className="hidden items-center gap-5 md:flex">
+          {data?.contact_phone && (
+            <span className="flex items-center gap-1.5">
+              <Phone className="h-3 w-3" />
+              {data.contact_phone}
+            </span>
+          )}
+          {data?.contact_email && (
+            <span className="flex items-center gap-1.5">
+              <Mail className="h-3 w-3" />
+              {data.contact_email}
+            </span>
+          )}
+        </div>
+        <p className="mx-auto tracking-wide md:mx-0">
+          {data?.announcement_text ?? "Yeni sezon ürünleri mağazada"}
+        </p>
+        <div className="hidden w-40 md:block" />
+      </div>
+    </div>
+  );
+}
+
+function StoreHeader() {
+  const { count, favorites, setDrawerOpen } = useCart();
+  const { data: menuItems = [] } = useQuery(navigationMenuQuery("header"));
+  const { data: settings } = useStoreSettings();
+  const roots = useMemo(() => buildNavigationTree(menuItems), [menuItems]);
+  const [megaOpen, setMegaOpen] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
+
+  useEffect(() => {
+    const on = () => setScrolled(window.scrollY > 10);
+    window.addEventListener("scroll", on, { passive: true });
+    supabase.auth.getSession().then(({ data }) => setSignedIn(!!data.session));
+    return () => window.removeEventListener("scroll", on);
+  }, []);
+
+  const storeName = normalizeStoreName(settings?.store_name);
+  const headerLogoHeight = normalizeHomepage(settings?.homepage_config).header_logo_height;
+  const leftLogo = useStoreTheme().layout.headerStyle === "left-logo-search";
+  const activeMega = roots.find((item) => item.id === megaOpen);
+  const logo = (
+    <Link
+      to="/"
+      aria-label={storeName}
+      className="flex min-w-0 items-center whitespace-nowrap text-2xl font-bold uppercase tracking-[-0.04em]"
+    >
+      {settings?.logo_url ? (
+        <img
+          src={settings.logo_url}
+          alt={storeName}
+          style={{ height: `${headerLogoHeight}px`, width: "auto", objectFit: "contain" }}
+        />
+      ) : (
+        <>
+          {storeName}
+          <span className="ml-1 h-3 w-3 shrink-0 rounded-full bg-[var(--theme-accent)]" />
+        </>
+      )}
+    </Link>
+  );
+  const icons = (
+    <div className="flex shrink-0 items-center justify-end gap-3 sm:gap-5">
+      <button
+        aria-label="Ara"
+        onClick={() => setSearchOpen(true)}
+        className="flex items-center gap-2 text-sm font-medium"
+      >
+        <Search className="h-5 w-5" />
+        <span className="hidden xl:inline">Ara</span>
+      </button>
+      <Link
+        to={signedIn ? "/account" : "/login"}
+        aria-label="Hesabım"
+        className="hidden items-center gap-2 text-sm font-medium sm:flex"
+      >
+        <User className="h-5 w-5" />
+        <span className="hidden xl:inline">Hesabım</span>
+      </Link>
+      <Link
+        to="/favorites"
+        aria-label="Favoriler"
+        className="relative flex items-center gap-2 text-sm font-medium"
+      >
+        <Heart className="h-5 w-5" />
+        <span className="hidden xl:inline">Favoriler</span>
+        <CountBadge n={favorites.length} />
+      </Link>
+      <button
+        aria-label="Sepet"
+        className="relative flex items-center gap-2 text-sm font-medium"
+        onClick={() => setDrawerOpen(true)}
+      >
+        <ShoppingBag className="h-5 w-5" />
+        <span className="hidden xl:inline">Sepet</span>
+        <CountBadge n={count} />
+      </button>
+    </div>
+  );
+
+  return (
+    <header
+      className={cn(
+        "sticky top-0 z-40 border-b bg-background/95 backdrop-blur transition-shadow",
+        scrolled && "shadow-sm",
+      )}
+      onMouseLeave={() => setMegaOpen(null)}
+    >
+      {leftLogo ? (
+        <>
+          <div className="container-store flex h-20 items-center gap-6">
+            <button className="lg:hidden" aria-label="Menü" onClick={() => setMobileOpen(true)}>
+              <Menu className="h-5 w-5" />
+            </button>
+            {logo}
+            <button
+              onClick={() => setSearchOpen(true)}
+              className="mx-auto hidden h-11 w-full max-w-xl items-center gap-3 rounded-theme border bg-stone px-4 text-sm text-muted-foreground transition hover:border-foreground/40 md:flex"
+            >
+              <Search className="h-4 w-4" /> Ürün, kategori veya marka ara…
+            </button>
+            {icons}
+          </div>
+          <nav className="container-store hidden h-11 items-center gap-7 border-t lg:flex">
+            {roots.map((item) => (
+              <div
+                key={item.id}
+                onMouseEnter={() =>
+                  setMegaOpen(item.children.length || item.image_url ? item.id : null)
+                }
+              >
+                <MenuLink item={item} />
+              </div>
+            ))}
+          </nav>
+        </>
+      ) : (
+        <div className="container-store grid h-[72px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4">
+          <div className="flex min-w-0 items-center gap-4">
+            <button
+              className="shrink-0 lg:hidden"
+              aria-label="Menü"
+              onClick={() => setMobileOpen(true)}
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            {logo}
+          </div>
+          <nav className="hidden min-w-0 items-center justify-center gap-7 lg:flex">
+            {roots.map((item) => (
+              <div
+                key={item.id}
+                onMouseEnter={() =>
+                  setMegaOpen(item.children.length || item.image_url ? item.id : null)
+                }
+              >
+                <MenuLink
+                  item={item}
+                  className="text-base font-medium transition-colors hover:text-muted-foreground"
+                />
+              </div>
+            ))}
+          </nav>
+          {icons}
+        </div>
+      )}
+
+      {activeMega && (
+        <div className="absolute inset-x-0 top-full hidden border-b bg-background shadow-lg lg:block">
+          <div className="container-store grid grid-cols-[repeat(3,minmax(0,1fr))_220px] gap-8 py-10">
+            {activeMega.children.map((child) => (
+              <div key={child.id}>
+                <MenuLink
+                  item={child}
+                  onClick={() => setMegaOpen(null)}
+                  className="text-sm font-bold uppercase tracking-wider hover:text-sale"
+                />
+                <ul className="mt-3 space-y-2">
+                  {child.children.map((grandchild) => (
+                    <li key={grandchild.id}>
+                      <MenuLink
+                        item={grandchild}
+                        onClick={() => setMegaOpen(null)}
+                        className="text-sm text-muted-foreground hover:text-foreground"
+                      />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+            {(activeMega.image_url ||
+              activeMega.children.find((child) => child.image_url)?.image_url) && (
+              <MenuLink
+                item={activeMega}
+                onClick={() => setMegaOpen(null)}
+                className="group relative col-start-4 block overflow-hidden"
+              >
+                <img
+                  src={
+                    activeMega.image_url ??
+                    activeMega.children.find((child) => child.image_url)?.image_url ??
+                    ""
+                  }
+                  alt={activeMega.title}
+                  className="aspect-[4/5] w-full object-cover transition-transform duration-700 group-hover:scale-105"
+                />
+                <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-foreground/70 to-transparent p-4 text-sm font-semibold uppercase tracking-wider text-background">
+                  {activeMega.title}
+                </span>
+              </MenuLink>
+            )}
+          </div>
+        </div>
+      )}
+
+      <SearchDialog open={searchOpen} onOpenChange={setSearchOpen} />
+      <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+        <SheetContent side="left" className="w-80 overflow-y-auto">
+          <SheetTitle className="text-lg font-bold uppercase tracking-[0.2em]">
+            {storeName}
+          </SheetTitle>
+          <nav className="mt-8 flex flex-col gap-4">
+            {roots.map((item) =>
+              item.children.length ? (
+                <details key={item.id} className="group border-b pb-3">
+                  <summary className="flex cursor-pointer list-none items-center justify-between text-base font-medium">
+                    {item.title}
+                    {item.badge_text && (
+                      <span className="rounded-sm bg-sale px-1.5 py-0.5 text-[9px] text-sale-foreground">
+                        {item.badge_text}
+                      </span>
+                    )}
+                  </summary>
+                  <div className="mt-3 flex flex-col gap-3 pl-4">
+                    <MenuLink
+                      item={{ ...item, title: `Tüm ${item.title}` }}
+                      onClick={() => setMobileOpen(false)}
+                      className="text-sm font-medium"
+                    />
+                    {item.children.map((child) => (
+                      <div key={child.id} className="space-y-2">
+                        <MenuLink
+                          item={child}
+                          onClick={() => setMobileOpen(false)}
+                          className="text-sm font-medium"
+                        />
+                        {child.children.length > 0 && (
+                          <div className="flex flex-col gap-2 pl-4">
+                            {child.children.map((grandchild) => (
+                              <MenuLink
+                                key={grandchild.id}
+                                item={grandchild}
+                                onClick={() => setMobileOpen(false)}
+                                className="text-xs text-muted-foreground"
+                              />
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              ) : (
+                <MenuLink
+                  key={item.id}
+                  item={item}
+                  onClick={() => setMobileOpen(false)}
+                  className="text-base font-medium"
+                />
+              ),
+            )}
+          </nav>
+        </SheetContent>
+      </Sheet>
+    </header>
+  );
+}
+
+function CountBadge({ n }: { n: number }) {
+  if (!n) return null;
+  return (
+    <span className="absolute -right-2 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-sale px-1 text-[10px] font-bold text-sale-foreground">
+      {n}
+    </span>
+  );
+}
+
+function SearchDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+}) {
+  const [q, setQ] = useState("");
+  const navigate = useNavigate();
+  const { data: products = [] } = useQuery({ ...productsQuery, enabled: open });
+  const results = useMemo(() => {
+    const t = q.trim().toLocaleLowerCase("tr");
+    if (t.length < 2) return [];
+    return products.filter((p) => p.title.toLocaleLowerCase("tr").includes(t)).slice(0, 6);
+  }, [q, products]);
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="top-24 max-w-2xl translate-y-0 gap-0 p-0">
+        <DialogTitle className="sr-only">Ürün ara</DialogTitle>
+        <div className="flex items-center gap-3 border-b px-5">
+          <Search className="h-5 w-5 text-muted-foreground" />
+          <Input
+            autoFocus
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Ne aramıştınız?"
+            className="h-16 border-0 text-base shadow-none focus-visible:ring-0"
+          />
+        </div>
+        <div className="max-h-[60vh] overflow-y-auto p-2">
+          {q.trim().length >= 2 && results.length === 0 && (
+            <p className="p-6 text-center text-sm text-muted-foreground">Sonuç bulunamadı.</p>
+          )}
+          {results.map((p) => (
+            <button
+              key={p.id}
+              className="flex w-full items-center gap-4 rounded-md p-3 text-left hover:bg-muted"
+              onClick={() => {
+                onOpenChange(false);
+                setQ("");
+                navigate({ to: "/product/$slug", params: { slug: p.slug } });
+              }}
+            >
+              <img src={p.images[0]} alt="" className="h-16 w-12 bg-[#F7F7F7] object-contain p-1" />
+              <span className="flex-1 text-sm font-medium">{p.title}</span>
+              <span className="text-sm font-semibold">{formatTRY(p.base_price)}</span>
+            </button>
+          ))}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
