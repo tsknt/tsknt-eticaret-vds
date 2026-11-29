@@ -1,0 +1,9 @@
+node_modules
+.git
+.env
+.env.*
+dist
+.output
+.wrangler
+coverage
+*.log
