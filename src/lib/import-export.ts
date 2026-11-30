@@ -1,4 +1,5 @@
 import Papa from "papaparse";
+import * as XLSX from "xlsx";
 import { parseXmlTree, type XmlNode } from "./xml-tree";
 
 export type { XmlNode } from "./xml-tree";
@@ -6,13 +7,29 @@ export type { XmlNode } from "./xml-tree";
 export const IMPORT_FIELDS = [
   { key: "sku", label: "SKU / Barkod", required: true },
   { key: "title", label: "Ürün adı", required: true },
-  { key: "price", label: "Fiyat (maliyet/satış)", required: true },
-  { key: "stock", label: "Stok", required: false },
   { key: "category", label: "Kategori (yol olabilir)", required: false },
-  { key: "subcategory", label: "Alt kategori", required: false },
+  { key: "price", label: "Fiyat (maliyet/satış)", required: true },
+  { key: "compare_at_price", label: "Liste Fiyatı", required: false },
+  { key: "stock", label: "Stok", required: false },
+  { key: "variant_sku", label: "Varyant SKU", required: false },
+  { key: "color", label: "Renk", required: false },
+  { key: "option", label: "Seçenek", required: false },
+  { key: "variant_price", label: "Varyant Fiyatı", required: false },
   { key: "image", label: "Ana görsel", required: false },
   { key: "description", label: "Açıklama", required: false },
+  { key: "active", label: "Aktif", required: false },
+  { key: "brand", label: "Marka", required: false },
+  { key: "vat_rate", label: "KDV Oranı (%)", required: false },
+  { key: "unit", label: "Birim", required: false },
+  { key: "desi", label: "Desi / Ağırlık", required: false },
+  { key: "short_description", label: "Kısa Açıklama", required: false },
+  { key: "seo_title", label: "SEO Meta Başlık", required: false },
+  { key: "seo_description", label: "SEO Meta Açıklama", required: false },
+  { key: "tags", label: "Etiketler", required: false },
+  { key: "min_order_qty", label: "Minimum Sipariş Adedi", required: false },
+  { key: "barcode", label: "GTIN / Barkod", required: false },
 ] as const;
+
 export type ImportField = (typeof IMPORT_FIELDS)[number]["key"];
 /** Column index per field; `gallery` holds extra image columns saved to the product gallery in order. */
 export type Mapping = Partial<Record<ImportField, number>> & { gallery?: number[] };
@@ -21,11 +38,27 @@ const ALIASES: Record<ImportField, string[]> = {
   sku: ["sku", "barcode", "barkod", "stokkodu", "stockcode", "productcode", "urunkodu", "code", "kod", "gtin", "ean", "modelcode"],
   title: ["title", "name", "productname", "urunadi", "ad", "adi", "baslik", "isim", "urun", "label"],
   price: ["price", "fiyat", "satisfiyati", "cost", "maliyet", "alisfiyati", "listprice", "baseprice", "bayifiyati", "price1"],
+  compare_at_price: ["compareatprice", "listefiyati", "eskifiyat", "oldprice", "marketprice", "piyasafiyati"],
   stock: ["stock", "stok", "quantity", "qty", "miktar", "adet", "stockquantity", "stokadedi", "amount"],
   category: ["category", "kategori", "categoryname", "kategoriadi", "categorypath", "maincategory", "anakategori"],
   subcategory: ["subcategory", "altkategori", "subcategoryname", "altkategoriadi", "category2", "kategori2"],
+  variant_sku: ["variantsku", "variants", "varyantsku"],
+  color: ["color", "renk", "renkadi"],
+  option: ["option", "size", "secenek", "beden", "boyut", "ebat"],
+  variant_price: ["variantprice", "varyantfiyati"],
   image: ["image", "image1", "imageurl", "resim", "resim1", "gorsel", "gorsel1", "picture", "picture1", "foto", "img", "image0"],
   description: ["description", "aciklama", "detail", "detay", "details", "urunaciklama"],
+  active: ["active", "aktif", "durum", "status", "isactive"],
+  brand: ["brand", "marka", "manufacturer", "ureticifirma"],
+  vat_rate: ["vatrate", "kdv", "kdvorani", "tax"],
+  unit: ["unit", "birim", "olcu"],
+  desi: ["desi", "agirlik", "weight", "kg"],
+  short_description: ["shortdescription", "kisaaciklama", "summary", "ozet"],
+  seo_title: ["seotitle", "metabaslik", "pagetitle"],
+  seo_description: ["seodescription", "metaaciklama", "metadescription"],
+  tags: ["tags", "etiketler", "keywords", "tag"],
+  min_order_qty: ["minorderqty", "minimumsiparis", "minadet"],
+  barcode: ["gtin", "ean", "barcode", "barkod"],
 };
 
 const norm = (s: string) =>
@@ -65,6 +98,23 @@ export function parseCsv(text: string): string[][] {
   return r.data.map((row) => row.map((c) => String(c ?? "").trim()));
 }
 
+export async function parseXlsx(arrayBuffer: ArrayBuffer): Promise<string[][]> {
+  const workbook = XLSX.read(new Uint8Array(arrayBuffer), { type: "array" });
+  const firstSheetName = workbook.SheetNames[0];
+  if (!firstSheetName) throw new Error("Excel dosyasında çalışma sayfası bulunamadı");
+  const worksheet = workbook.Sheets[firstSheetName];
+  const json = XLSX.utils.sheet_to_json<any[]>(worksheet, { header: 1, raw: false, defval: "" });
+  return json.map((row) => row.map((cell) => String(cell ?? "").trim())).filter((row) => row.some(Boolean));
+}
+
+export function toXlsxBlob(header: string[], rows: (string | number | null)[][]): Blob {
+  const worksheet = XLSX.utils.aoa_to_sheet([header, ...rows]);
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, "Ürünler");
+  const wbout = XLSX.write(workbook, { bookType: "xlsx", type: "array" });
+  return new Blob([wbout], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+
 export type XmlPathStat = { path: string; count: number; depth: number };
 export const XML_PATH_SEP = " > ";
 const SEP = XML_PATH_SEP;
@@ -86,7 +136,6 @@ export function analyzeXml(text: string): { doc: XmlNode; nodes: XmlPathStat[]; 
   walk(doc, doc.tag, 0);
   const nodes = [...stats.values()].filter((s) => s.count >= 2).sort((a, b) => a.depth - b.depth || b.count - a.count);
   if (!nodes.length) {
-    // a single product is still a valid feed
     const one = [...stats.values()].sort((a, b) => a.depth - b.depth)[0];
     if (!one) throw new Error("XML içinde ürün kaydı bulunamadı");
     return { doc, nodes: [one], defaultPath: one.path };
@@ -105,7 +154,7 @@ export function xmlGrid(root: XmlNode, path: string): string[][] {
   if (root.tag === parts[0]) find(root, 0);
   const maxSib = new Map<string, number>();
   const flat = items.map((it) => {
-    const out: [string, number[], string][] = []; // [relPath, ordinals, value]
+    const out: [string, number[], string][] = [];
     const walk = (el: XmlNode, rel: string, ords: number[]) => {
       for (const a of el.attrs) out.push([rel ? `${rel}${SEP}@${a.name}` : `@${a.name}`, ords, a.value.trim()]);
       const seen = new Map<string, number>();
@@ -171,7 +220,6 @@ export function applyMargin(cost: number, marginPct: number, fixedAdd: number = 
 }
 
 export type Ending = "none" | "90" | "99" | "00";
-/** 452.30 -> 452.90 for ".90"; ".00" rounds up to the next whole lira. */
 export function roundEnding(price: number, ending: Ending): number {
   if (ending === "none") return round2(price);
   if (ending === "00") return Math.ceil(round2(price));
@@ -184,7 +232,11 @@ export function adjustPrice(price: number, pct: number, ending: Ending): number 
 
 export type ImportRow = {
   record: number; sku: string; title: string; rawPrice: number; price: number; stock: number;
-  category: string; categoryPath: string[]; image: string; images: string[]; description: string; errors: string[];
+  category: string; categoryPath: string[]; image: string; images: string[]; description: string;
+  compareAtPrice: number | null; variantSku: string; color: string; option: string; variantPrice: number | null;
+  active: boolean; brand: string; vatRate: number; unit: string; desi: number; shortDescription: string;
+  seoTitle: string; seoDescription: string; tags: string[]; minOrderQty: number; barcode: string;
+  errors: string[];
 };
 
 export function buildRows(grid: string[][], mapping: Mapping, marginPct: number, fixedAdd: number = 0, vatPct: number = 0): ImportRow[] {
@@ -197,15 +249,43 @@ export function buildRows(grid: string[][], mapping: Mapping, marginPct: number,
     const sku = get(cells, "sku"), title = get(cells, "title");
     const rawPrice = parseNumber(get(cells, "price"));
     const rawStock = get(cells, "stock") ? parseNumber(get(cells, "stock")) : 0;
-    if (!sku) errors.push("SKU boş");
-    if (!title) errors.push("Ürün adı boş");
-    if (rawPrice == null || rawPrice < 0) errors.push("Fiyat geçersiz");
-    if (rawStock == null) errors.push("Stok geçersiz");
+    const compareAtPrice = get(cells, "compare_at_price") ? parseNumber(get(cells, "compare_at_price")) : null;
+    const variantPrice = get(cells, "variant_price") ? parseNumber(get(cells, "variant_price")) : null;
+    const vatRate = get(cells, "vat_rate") ? parseNumber(get(cells, "vat_rate")) ?? 0 : (vatPct || 0);
+    const desi = get(cells, "desi") ? parseNumber(get(cells, "desi")) ?? 0 : 0;
+    const minOrderQty = get(cells, "min_order_qty") ? parseNumber(get(cells, "min_order_qty")) ?? 1 : 1;
+
+    if (!sku) errors.push(`Satır ${i + 2}: SKU boş`);
+    if (!title) errors.push(`Satır ${i + 2}: Ürün adı boş`);
+    if (rawPrice == null || rawPrice < 0) errors.push(`Satır ${i + 2}: Fiyat geçersiz`);
+    if (rawStock == null) errors.push(`Satır ${i + 2}: Stok geçersiz`);
+
+    const activeRaw = get(cells, "active").toLowerCase();
+    const active = activeRaw === "" || ["evet", "1", "true", "yes", "aktif"].includes(activeRaw);
+    const tagsStr = get(cells, "tags");
+    const tags = tagsStr ? tagsStr.split(/[,;|]/).map((t) => t.trim()).filter(Boolean) : [];
+
     return [{
       record: i + 2, sku, title,
       rawPrice: rawPrice == null ? 0 : round2(rawPrice),
-      price: rawPrice == null ? 0 : applyMargin(rawPrice, marginPct, fixedAdd, vatPct),
+      price: rawPrice == null ? 0 : applyMargin(rawPrice, marginPct, fixedAdd, vatRate),
       stock: Math.max(0, Math.floor(rawStock ?? 0)),
+      compareAtPrice,
+      variantSku: get(cells, "variant_sku"),
+      color: get(cells, "color"),
+      option: get(cells, "option"),
+      variantPrice,
+      active,
+      brand: get(cells, "brand"),
+      vatRate,
+      unit: get(cells, "unit") || "Adet",
+      desi,
+      shortDescription: get(cells, "short_description"),
+      seoTitle: get(cells, "seo_title"),
+      seoDescription: get(cells, "seo_description"),
+      tags,
+      minOrderQty,
+      barcode: get(cells, "barcode") || sku,
       ...(() => {
         const categoryPath = splitCategory(get(cells, "category"), get(cells, "subcategory"));
         const images = [...new Set([get(cells, "image"), ...(mapping.gallery ?? []).map((g) => (cells[g] ?? "").trim())].filter(isUrl))];

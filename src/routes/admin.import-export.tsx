@@ -19,7 +19,7 @@ import { formatTRY } from "@/lib/format";
 import { fetchFeed } from "@/lib/feed.functions";
 import { seedDemoData, clearDemoData } from "@/lib/demo-seed.functions";
 import {
-  IMPORT_FIELDS, adjustPrice, analyzeXml, buildRows, columnSamples, guessMapping, parseCsv, toCsv, toXml, xmlGrid,
+  IMPORT_FIELDS, adjustPrice, analyzeXml, buildRows, columnSamples, guessMapping, parseCsv, parseXlsx, toCsv, toXlsxBlob, toXml, xmlGrid,
   type Ending, type ImportRow, type Mapping, type XmlNode, type XmlPathStat,
 } from "@/lib/import-export";
 import { DEFAULT_PRODUCT_META, isPriceLocked, mergeProductSpecifications } from "@/lib/product-meta";
@@ -250,7 +250,21 @@ function ImportTab() {
   async function onFile(f: File | undefined) {
     if (!f) return;
     if (f.size > 150_000_000) { toast.error("Dosya çok büyük (en fazla 150 MB)"); return; }
-    load(await f.text(), f.name.toLowerCase(), f.name);
+    const name = f.name.toLowerCase();
+    try {
+      if (name.endsWith(".xlsx") || name.endsWith(".xls")) {
+        const buf = await f.arrayBuffer();
+        const gridData = await parseXlsx(buf);
+        const tpl = activeTpl;
+        setXml(null);
+        applyGrid(gridData, tpl);
+        setSource(f.name);
+      } else {
+        load(await f.text(), name, f.name);
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Dosya okunamadı");
+    }
   }
   async function onUrl() {
     setLoading(true);
@@ -259,6 +273,46 @@ function ImportTab() {
       load(r.text, r.contentType + url.toLowerCase(), url);
     } catch (e) { toast.error(e instanceof Error ? e.message : "Link okunamadı"); }
     finally { setLoading(false); }
+  }
+
+  function downloadTemplate(type: "csv" | "xlsx") {
+    const header = ["SKU", "Ürün Adı", "Kategori", "Fiyat", "Liste Fiyatı", "Stok", "Varyant SKU", "Renk", "Seçenek", "Varyant Fiyatı", "Görseller", "Açıklama", "Aktif", "Marka", "KDV Oranı", "Birim", "Desi", "Kısa Açıklama", "SEO Meta Başlık", "SEO Meta Açıklama", "Etiketler", "Min. Sipariş Adedi", "GTIN / Barkod"];
+    const sampleRow = [
+      "URUN-001",
+      "Örnek Akıllı Saat",
+      "Elektronik > Giyilebilir Teknoloji",
+      1499.90,
+      1999.90,
+      50,
+      "URUN-001-BLK",
+      "Siyah",
+      "Standart",
+      1499.90,
+      "https://images.unsplash.com/photo-1523275335684-37898b6baf30|https://images.unsplash.com/photo-1505740420928-5e560c06d30e",
+      "Yüksek kaliteli akıllı saat, uzun pil ömrü.",
+      "Evet",
+      "TechBrand",
+      20,
+      "Adet",
+      1,
+      "En yeni nesil akıllı saat",
+      "Akıllı Saat Fiyatları",
+      "Akıllı saat, akıllı bileklik, teknoloji",
+      "akıllı saat,teknoloji",
+      1,
+      "8680000000001"
+    ];
+    if (type === "csv") {
+      const csvContent = toCsv(header, [sampleRow]);
+      download(csvContent, "ornek-urun-sablonu.csv", "text/csv;charset=utf-8");
+    } else {
+      const blob = toXlsxBlob(header, [sampleRow]);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "ornek-urun-sablonu.xlsx";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
   }
 
   const samples = useMemo(() => (grid ? columnSamples(grid) : []), [grid]);
@@ -312,10 +366,21 @@ function ImportTab() {
         for (const r of part) {
           const ex = bySku.get(r.sku.toLowerCase());
           if (ex) {
-            const patch: { base_price?: number; stock_quantity?: number } = isPriceLocked(ex.specifications)
-              ? {}
-              : { base_price: r.price };
+            const patch: any = isPriceLocked(ex.specifications) ? {} : { base_price: r.price };
+            if (r.compareAtPrice !== null) patch.compare_at_price = r.compareAtPrice;
             if (!ex.has_variants) patch.stock_quantity = r.stock;
+            if (r.brand) patch.brand = r.brand;
+            if (r.vatRate != null) patch.vat_rate = r.vatRate;
+            if (r.unit) patch.unit = r.unit;
+            if (r.desi != null) patch.desi = r.desi;
+            if (r.shortDescription) patch.short_description = r.shortDescription;
+            if (r.seoTitle) patch.seo_title = r.seoTitle;
+            if (r.seoDescription) patch.seo_description = r.seoDescription;
+            if (r.tags.length) patch.tags = r.tags;
+            if (r.minOrderQty != null) patch.min_order_qty = r.minOrderQty;
+            if (r.barcode) patch.barcode = r.barcode;
+            patch.is_active = r.active;
+
             if (Object.keys(patch).length) {
               updates.push({ id: ex.id, ...patch });
             }
@@ -327,10 +392,22 @@ function ImportTab() {
               slug: newSlug,
               sku: r.sku,
               base_price: r.price,
+              compare_at_price: r.compareAtPrice,
               stock_quantity: r.stock,
               has_variants: false,
               description: r.description || null,
               category_id: leafOf.get(r.category) ?? null,
+              brand: r.brand || null,
+              vat_rate: r.vatRate,
+              unit: r.unit,
+              desi: r.desi,
+              short_description: r.shortDescription || null,
+              seo_title: r.seoTitle || null,
+              seo_description: r.seoDescription || null,
+              tags: r.tags,
+              min_order_qty: r.minOrderQty,
+              barcode: r.barcode || r.sku,
+              is_active: r.active,
               specifications: mergeProductSpecifications([], {
                 ...DEFAULT_PRODUCT_META,
                 priceMode: "xml",
@@ -347,7 +424,8 @@ function ImportTab() {
         }
 
         for (const up of updates) {
-          const { error } = await supabase.from("products").update({ base_price: up.base_price, stock_quantity: up.stock_quantity }).eq("id", up.id);
+          const { id, ...fields } = up;
+          const { error } = await supabase.from("products").update(fields).eq("id", id);
           if (error) failed.push(`Güncelleme hatası: ${error.message}`);
         }
 
@@ -397,6 +475,21 @@ function ImportTab() {
 
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-lg border bg-card text-card-foreground shadow-sm">
+        <div>
+          <h4 className="font-semibold text-sm">Toplu İçe Aktarım Örnek Şablonları</h4>
+          <p className="text-xs text-muted-foreground">Tüm veritabanı alanlarını içeren ve örnek ürün barındıran şablonları indirerek veri yükleyin.</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" onClick={() => downloadTemplate("xlsx")}>
+            <Download className="mr-2 h-4 w-4" /> Örnek Excel Şablonu (.xlsx)
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => downloadTemplate("csv")}>
+            <Download className="mr-2 h-4 w-4" /> Örnek CSV Şablonu (.csv)
+          </Button>
+        </div>
+      </div>
+
       {templates.length > 0 && (
         <Card className="flex flex-wrap items-end gap-3 p-4">
           <div className="space-y-1.5">
@@ -415,8 +508,8 @@ function ImportTab() {
       )}
       <Card className="grid gap-6 p-6 md:grid-cols-2">
         <div className="space-y-2">
-          <Label className="flex items-center gap-2"><FileUp className="h-4 w-4" /> Bilgisayardan dosya (.csv / .xml)</Label>
-          <Input type="file" accept=".csv,.xml,.txt,text/csv,application/xml,text/xml" onChange={(e) => onFile(e.target.files?.[0])} />
+          <Label className="flex items-center gap-2"><FileUp className="h-4 w-4" /> Bilgisayardan dosya (.csv / .xml / .xlsx)</Label>
+          <Input type="file" accept=".csv,.xml,.txt,.xlsx,.xls,text/csv,application/xml,text/xml,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" onChange={(e) => onFile(e.target.files?.[0])} />
         </div>
         <div className="space-y-2">
           <Label className="flex items-center gap-2"><Link2 className="h-4 w-4" /> Tedarikçi XML linki</Label>
@@ -589,7 +682,7 @@ function download(content: string, name: string, type: string) {
 
 async function loadAll() {
   const { data, error } = await supabase.from("products")
-    .select("id,title,slug,sku,description,base_price,compare_at_price,is_active,has_variants,stock_quantity,option_label,categories(name),product_images(image_url,sort_order),product_variants(sku,color_name,size,stock_quantity,price_override)")
+    .select("id,title,slug,sku,description,base_price,compare_at_price,is_active,has_variants,stock_quantity,option_label,brand,vat_rate,unit,desi,short_description,seo_title,seo_description,tags,min_order_qty,barcode,categories(name),product_images(image_url,sort_order),product_variants(sku,color_name,size,stock_quantity,price_override)")
     .order("created_at");
   if (error) throw error;
   return data.map((p) => ({ ...p, images: [...p.product_images].sort((a, b) => a.sort_order - b.sort_order).map((i) => i.image_url) }));
@@ -598,25 +691,48 @@ async function loadAll() {
 function ExportTab() {
   const [busy, setBusy] = useState<string | null>(null);
   const stamp = new Date().toISOString().slice(0, 10);
-  async function exp(kind: "csv" | "xml") {
+  async function exp(kind: "csv" | "xlsx" | "xml") {
     setBusy(kind);
     try {
       const list = await loadAll();
+      const header = ["SKU", "Ürün Adı", "Kategori", "Fiyat", "Liste Fiyatı", "Stok", "Varyant SKU", "Renk", "Seçenek", "Varyant Fiyatı", "Görseller", "Açıklama", "Aktif", "Marka", "KDV Oranı", "Birim", "Desi", "Kısa Açıklama", "SEO Meta Başlık", "SEO Meta Açıklama", "Etiketler", "Min. Sipariş Adedi", "GTIN / Barkod"];
+      const rows = list.flatMap((p) => {
+        const base = [p.sku, p.title, p.categories?.name ?? "", Number(p.base_price), p.compare_at_price == null ? null : Number(p.compare_at_price)];
+        const commonTail = [
+          p.images.join("|"),
+          p.description ?? "",
+          p.is_active ? "Evet" : "Hayır",
+          p.brand ?? "",
+          p.vat_rate ?? 20,
+          p.unit ?? "Adet",
+          p.desi ?? 0,
+          p.short_description ?? "",
+          p.seo_title ?? "",
+          p.seo_description ?? "",
+          (p.tags ?? []).join(","),
+          p.min_order_qty ?? 1,
+          p.barcode ?? p.sku
+        ];
+        if (!p.has_variants || p.product_variants.length === 0) return [[...base, p.stock_quantity, "", "", "", "", ...commonTail]];
+        return p.product_variants.map((v) => [...base, v.stock_quantity, v.sku ?? "", v.color_name ?? "", v.size ?? "", v.price_override == null ? null : Number(v.price_override), ...commonTail]);
+      });
+
       if (kind === "csv") {
-        const header = ["SKU", "Ürün Adı", "Kategori", "Fiyat", "Liste Fiyatı", "Stok", "Varyant SKU", "Renk", "Seçenek", "Varyant Fiyatı", "Görseller", "Açıklama", "Aktif"];
-        const rows = list.flatMap((p) => {
-          const base = [p.sku, p.title, p.categories?.name ?? "", Number(p.base_price), p.compare_at_price == null ? null : Number(p.compare_at_price)];
-          const tail = [p.images.join("|"), p.description ?? "", p.is_active ? "Evet" : "Hayır"];
-          if (!p.has_variants || p.product_variants.length === 0) return [[...base, p.stock_quantity, "", "", "", "", ...tail]];
-          return p.product_variants.map((v) => [...base, v.stock_quantity, v.sku, v.color_name, v.size, v.price_override == null ? null : Number(v.price_override), ...tail]);
-        });
         download(toCsv(header, rows as (string | number | null)[][]), `urunler-${stamp}.csv`, "text/csv;charset=utf-8");
+      } else if (kind === "xlsx") {
+        const blob = toXlsxBlob(header, rows as (string | number | null)[][]);
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `urunler-${stamp}.xlsx`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
       } else {
         download(toXml(list.map((p) => ({
           Id: p.id, Sku: p.sku, Name: p.title, Category: p.categories?.name ?? "", Price: Number(p.base_price),
           ListPrice: p.compare_at_price ?? "", Currency: "TRY",
           Stock: p.has_variants ? p.product_variants.reduce((s, v) => s + v.stock_quantity, 0) : p.stock_quantity,
           Active: p.is_active, Description: p.description ?? "", Images: p.images,
+          Brand: p.brand, VatRate: p.vat_rate, Unit: p.unit, Desi: p.desi, Barcode: p.barcode,
           Variants: p.has_variants ? p.product_variants.map((v) => ({ Sku: v.sku ?? "", Color: v.color_name ?? "", Option: v.size ?? "", OptionName: p.option_label, Stock: v.stock_quantity, Price: v.price_override ?? Number(p.base_price) })) : [],
         }))), `urunler-${stamp}.xml`, "application/xml");
       }
@@ -625,11 +741,16 @@ function ExportTab() {
     finally { setBusy(null); }
   }
   return (
-    <div className="grid gap-6 md:grid-cols-2">
+    <div className="grid gap-6 md:grid-cols-3">
       <Card className="p-6">
         <h3 className="font-semibold">CSV (Excel uyumlu)</h3>
-        <p className="mb-4 mt-1 text-sm text-muted-foreground">Her varyant ayrı satırda; fiyat, stok, kategori ve görsel linkleriyle. Excel'de doğrudan açılır.</p>
+        <p className="mb-4 mt-1 text-sm text-muted-foreground">Her varyant ayrı satırda; fiyat, stok, kategori ve görsel linkleriyle. CSV formatında indirir.</p>
         <Button onClick={() => exp("csv")} disabled={!!busy}><Download className="h-4 w-4" /> {busy === "csv" ? "Hazırlanıyor…" : "CSV İndir"}</Button>
+      </Card>
+      <Card className="p-6">
+        <h3 className="font-semibold">Excel (.xlsx) Olarak Dışa Aktar</h3>
+        <p className="mb-4 mt-1 text-sm text-muted-foreground">Tüm ürün ve varyant detaylarını doğrudan Microsoft Excel formatında (.xlsx) dışa aktarır.</p>
+        <Button onClick={() => exp("xlsx")} disabled={!!busy}><Download className="h-4 w-4" /> {busy === "xlsx" ? "Hazırlanıyor…" : "Excel İndir"}</Button>
       </Card>
       <Card className="p-6">
         <h3 className="font-semibold">E-Ticaret XML</h3>
