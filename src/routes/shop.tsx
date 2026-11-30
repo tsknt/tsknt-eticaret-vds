@@ -14,12 +14,13 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/co
 import { formatTRY } from "@/lib/format";
 import { StoreLayout } from "@/components/store/StoreLayout";
 import { ProductCard } from "@/components/store/ProductCard";
-import { categoriesQuery, productsQuery, specFiltersQuery, uniqueColors, uniqueSizes, type StoreProduct } from "@/lib/store-data";
+import { categoriesQuery, productsQuery, specFiltersQuery, uniqueColors, uniqueSizes, useStoreSettings, type StoreProduct } from "@/lib/store-data";
 import { filterStoreProducts, isProductInStock, matchesProductTag, type AvailabilityFilter, type ProductTagFilter } from "@/lib/shop-filters";
 import { buildSpecFacets, normalizeSpecSelection } from "@/lib/spec-filters";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import type { Tables } from "@/integrations/supabase/types";
+import { normalizeHomepage } from "@/lib/homepage";
 
 type ShopSearch = {
   category?: string | undefined;
@@ -166,6 +167,9 @@ function ShopPage() {
   const { data: products = [], isLoading } = useQuery(productsQuery);
   const { data: cats = [] } = useQuery(categoriesQuery);
   const { data: specFilters = [] } = useQuery(specFiltersQuery);
+  const { data: settings } = useStoreSettings();
+  const homepage = useMemo(() => normalizeHomepage(settings?.homepage_config), [settings]);
+
   const set = (patch: Partial<ShopSearch>) => navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 
   const categoryTree = useMemo(() => buildStoreCategoryTree(cats), [cats]);
@@ -364,13 +368,17 @@ function ShopPage() {
 
   return (
     <StoreLayout>
-      <section className="relative overflow-hidden bg-stone">
-        <img src={SHOP_HERO_IMAGE} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover" />
-        <div className="absolute inset-0 bg-background/35" />
+      <section className={cn("relative overflow-hidden", homepage.shop_banner_image_url ? "bg-stone" : "bg-stone/50 border-b")}>
+        {homepage.shop_banner_image_url && (
+          <>
+            <img src={homepage.shop_banner_image_url} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover" />
+            <div className="absolute inset-0 bg-background/35" />
+          </>
+        )}
         <div className="container-store relative flex min-h-[260px] flex-col items-center justify-center gap-4 py-14 text-center md:min-h-[300px] md:flex-row md:gap-10 md:text-left">
-          <h1 className="text-5xl font-medium tracking-[-0.035em] md:text-6xl">{activeCat?.name ?? "Mağaza"}</h1>
+          <h1 className="text-5xl font-medium tracking-[-0.035em] md:text-6xl">{activeCat?.name ?? homepage.shop_banner_title}</h1>
           <span className="hidden h-14 w-px bg-foreground/20 md:block" />
-          <p className="max-w-64 leading-7 text-muted-foreground">{activeCat ? `${activeCat.name} koleksiyonundaki en yeni trend ürünleri keşfedin.` : "Mağazamızdaki en yeni trend ürünleri keşfedin."}</p>
+          <p className="max-w-64 leading-7 text-muted-foreground">{activeCat ? `${activeCat.name} koleksiyonundaki en yeni trend ürünleri keşfedin.` : homepage.shop_banner_subtitle}</p>
         </div>
       </section>
       <div className="container-store grid gap-10 pt-12 lg:grid-cols-[265px_minmax(0,1fr)] lg:gap-16">

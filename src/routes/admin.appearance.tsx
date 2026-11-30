@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
 import { AdminPageHeader } from "@/components/admin/ComingSoon";
+import { ImageUploadField } from "@/components/admin/ImageUploadField";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -173,6 +174,37 @@ function AppearancePage() {
                       <p className="text-xs text-muted-foreground">{p.description}</p>
                     </button>
                   ))}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="font-display">Mağaza Sayfası (/shop) Banner Ayarları</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="shop-banner-title">Banner Başlığı</Label>
+                    <Input
+                      id="shop-banner-title"
+                      value={homepage.shop_banner_title}
+                      onChange={(e) => setHomepageField("shop_banner_title", e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="shop-banner-subtitle">Banner Alt Başlığı</Label>
+                    <Input
+                      id="shop-banner-subtitle"
+                      value={homepage.shop_banner_subtitle}
+                      onChange={(e) => setHomepageField("shop_banner_subtitle", e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Banner Arka Plan Görseli</Label>
+                    <ImageUploadField
+                      value={homepage.shop_banner_image_url}
+                      onChange={(url) => setHomepageField("shop_banner_image_url", url ?? "")}
+                    />
+                  </div>
                 </CardContent>
               </Card>
 

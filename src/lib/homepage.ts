@@ -9,6 +9,9 @@ export type HomepageConfig = {
   instagramUrl: string;
   header_logo_height: number;
   footer_logo_height: number;
+  shop_banner_title: string;
+  shop_banner_subtitle: string;
+  shop_banner_image_url: string;
   email_templates?: unknown;
 };
 
@@ -23,6 +26,9 @@ export const DEFAULT_HOMEPAGE: HomepageConfig = {
   instagramUrl: "https://www.instagram.com/",
   header_logo_height: 40,
   footer_logo_height: 48,
+  shop_banner_title: "Mağaza",
+  shop_banner_subtitle: "Mağazamızdaki en yeni trend ürünleri keşfedin.",
+  shop_banner_image_url: "https://hongotheme.myshopify.com/cdn/shop/collections/demo-jewellery-img-04.jpg?v=1661409953",
 };
 
 const record = (value: unknown): Record<string, unknown> =>
@@ -49,6 +55,9 @@ export function normalizeHomepage(raw: unknown): HomepageConfig {
     instagramUrl: text(r["instagramUrl"], DEFAULT_HOMEPAGE.instagramUrl),
     header_logo_height: logoHeight(r["header_logo_height"], DEFAULT_HOMEPAGE.header_logo_height),
     footer_logo_height: logoHeight(r["footer_logo_height"], DEFAULT_HOMEPAGE.footer_logo_height),
+    shop_banner_title: text(r["shop_banner_title"], DEFAULT_HOMEPAGE.shop_banner_title),
+    shop_banner_subtitle: text(r["shop_banner_subtitle"], DEFAULT_HOMEPAGE.shop_banner_subtitle),
+    shop_banner_image_url: typeof r["shop_banner_image_url"] === "string" ? r["shop_banner_image_url"].trim() : DEFAULT_HOMEPAGE.shop_banner_image_url,
   };
 }
 
