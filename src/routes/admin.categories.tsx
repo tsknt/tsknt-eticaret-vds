@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CornerDownRight, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, CornerDownRight, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
@@ -23,11 +23,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { slugify } from "@/lib/catalog";
 
 type Category = Tables<"categories">;
-type Row = Category & { productCount: number };
+type Row = Category & { productCount: number; children: Row[]; subCount: number; depth: number };
 
 export const Route = createFileRoute("/admin/categories")({ component: CategoriesPage });
 
-async function fetchCategories(): Promise<Row[]> {
+async function fetchCategories(): Promise<(Category & { productCount: number })[]> {
   const [cats, prods] = await Promise.all([
     supabase.from("categories").select("*").order("sort_order"),
     supabase.from("products").select("category_id"),
@@ -46,12 +46,92 @@ function CategoriesPage() {
   const { data = [], isLoading } = useQuery({ queryKey: ["admin-categories"], queryFn: fetchCategories });
   const [editing, setEditing] = useState<{ id?: string; form: typeof empty } | null>(null);
   const [slugTouched, setSlugTouched] = useState(false);
-  const [toDelete, setToDelete] = useState<Row | null>(null);
+  const [toDelete, setToDelete] = useState<(Category & { productCount: number }) | null>(null);
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  const [search, setSearch] = useState("");
 
-  const tree = useMemo(() => {
-    const roots = data.filter((c) => !c.parent_id || !data.some((p) => p.id === c.parent_id));
-    return roots.flatMap((r) => [{ ...r, depth: 0 }, ...data.filter((c) => c.parent_id === r.id).map((c) => ({ ...c, depth: 1 }))]);
+  const roots = useMemo(() => {
+    const map = new Map<string, Row>();
+    data.forEach((c) => {
+      map.set(c.id, { ...c, children: [], subCount: 0, depth: 0 });
+    });
+    const treeRoots: Row[] = [];
+    data.forEach((c) => {
+      const node = map.get(c.id)!;
+      if (c.parent_id && map.has(c.parent_id)) {
+        map.get(c.parent_id)!.children.push(node);
+      } else {
+        treeRoots.push(node);
+      }
+    });
+    const decorate = (node: Row, depth: number) => {
+      node.depth = depth;
+      node.subCount = node.children.length;
+      node.children.forEach((child) => decorate(child, depth + 1));
+    };
+    treeRoots.forEach((r) => decorate(r, 0));
+    return treeRoots;
   }, [data]);
+
+  const allParentIds = useMemo(() => {
+    const ids: string[] = [];
+    const collect = (nodes: Row[]) => {
+      nodes.forEach((n) => {
+        if (n.children.length > 0) {
+          ids.push(n.id);
+          collect(n.children);
+        }
+      });
+    };
+    collect(roots);
+    return ids;
+  }, [roots]);
+
+  function expandAll() {
+    setExpandedIds(new Set(allParentIds));
+  }
+
+  function collapseAll() {
+    setExpandedIds(new Set());
+  }
+
+  function toggleExpand(id: string) {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  const visibleRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const matchingIds = new Set<string>();
+    const ancestorIds = new Set<string>();
+
+    const checkMatch = (node: Row, ancestors: string[]) => {
+      const matches = !q || node.name.toLowerCase().includes(q) || node.slug.toLowerCase().includes(q);
+      if (matches) {
+        matchingIds.add(node.id);
+        ancestors.forEach((a) => ancestorIds.add(a));
+      }
+      node.children.forEach((child) => checkMatch(child, [...ancestors, node.id]));
+    };
+    roots.forEach((r) => checkMatch(r, []));
+
+    const result: { row: Row; visible: boolean }[] = [];
+
+    const traverse = (node: Row, isVisible: boolean) => {
+      const isExpanded = q ? (ancestorIds.has(node.id) || matchingIds.has(node.id)) : expandedIds.has(node.id);
+      result.push({ row: node, visible: isVisible });
+      node.children.forEach((child) => {
+        traverse(child, isVisible && isExpanded);
+      });
+    };
+
+    roots.forEach((r) => traverse(r, true));
+    return result.filter((item) => item.visible);
+  }, [roots, expandedIds, search]);
 
   const save = useMutation({
     mutationFn: async () => {
@@ -83,9 +163,9 @@ function CategoriesPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  function openNew() {
+  function openNew(parentId?: string | null) {
     setSlugTouched(false);
-    setEditing({ form: { ...empty, sort_order: data.length + 1 } });
+    setEditing({ form: { ...empty, parent_id: parentId ?? null, sort_order: data.length + 1 } });
   }
   function openEdit(c: Category) {
     setSlugTouched(true);
@@ -96,10 +176,27 @@ function CategoriesPage() {
 
   return (
     <div>
-      <div className="flex items-start justify-between gap-4">
-        <AdminPageHeader title="Kategoriler" description="Ana ve alt kategorileri düzenleyin." />
-        <Button onClick={openNew}><Plus /> Yeni Kategori</Button>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-6">
+        <AdminPageHeader title="Kategoriler" description="Ana ve alt kategorileri iç içe katlanabilir ağaç yapısıyla düzenleyin." />
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={expandAll}>Tümünü Aç</Button>
+          <Button variant="outline" size="sm" onClick={collapseAll}>Tümünü Daralt</Button>
+          <Button onClick={() => openNew(null)}><Plus className="mr-1 h-4 w-4" /> Yeni Kategori</Button>
+        </div>
       </div>
+
+      <div className="mb-4 flex items-center gap-2">
+        <div className="relative flex-1 max-w-sm">
+          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+          <Input
+            placeholder="Kategori veya slug ara..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="pl-9"
+          />
+        </div>
+      </div>
+
       <Card>
         <Table>
           <TableHeader>
@@ -110,35 +207,56 @@ function CategoriesPage() {
               <TableHead className="text-center">Sıra</TableHead>
               <TableHead className="text-center">Ürün</TableHead>
               <TableHead>Durum</TableHead>
-              <TableHead className="w-24" />
+              <TableHead className="w-32 text-right" />
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading && <TableRow><TableCell colSpan={7} className="py-8 text-center text-muted-foreground">Yükleniyor…</TableCell></TableRow>}
-            {!isLoading && tree.length === 0 && <TableRow><TableCell colSpan={7} className="py-8 text-center text-muted-foreground">Henüz kategori yok.</TableCell></TableRow>}
-            {tree.map((c) => (
-              <TableRow key={c.id}>
-                <TableCell>
-                  <div className="h-10 w-10 overflow-hidden rounded-md bg-muted">{c.image_url && <img src={c.image_url} alt="" className="h-full w-full object-cover" />}</div>
-                </TableCell>
-                <TableCell className="font-medium">
-                  <span className="flex items-center gap-2" style={{ paddingLeft: c.depth * 20 }}>
-                    {c.depth > 0 && <CornerDownRight className="h-4 w-4 text-muted-foreground" />}
-                    {c.name}
-                  </span>
-                </TableCell>
-                <TableCell className="font-mono text-xs text-muted-foreground">{c.slug}</TableCell>
-                <TableCell className="text-center">{c.sort_order}</TableCell>
-                <TableCell className="text-center">{c.productCount}</TableCell>
-                <TableCell>{c.is_active ? <Badge variant="secondary">Aktif</Badge> : <Badge variant="outline">Pasif</Badge>}</TableCell>
-                <TableCell>
-                  <div className="flex justify-end gap-1">
-                    <Button variant="ghost" size="icon" aria-label="Düzenle" onClick={() => openEdit(c)}><Pencil /></Button>
-                    <Button variant="ghost" size="icon" aria-label="Sil" onClick={() => setToDelete(c)}><Trash2 className="text-destructive" /></Button>
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
+            {!isLoading && visibleRows.length === 0 && <TableRow><TableCell colSpan={7} className="py-8 text-center text-muted-foreground">Kategori bulunamadı.</TableCell></TableRow>}
+            {visibleRows.map(({ row: c }) => {
+              const hasChildren = c.children.length > 0;
+              const isExpanded = search.trim() ? true : expandedIds.has(c.id);
+              return (
+                <TableRow key={c.id} className="group">
+                  <TableCell>
+                    <div className="h-10 w-10 overflow-hidden rounded-md bg-muted">{c.image_url && <img src={c.image_url} alt="" className="h-full w-full object-cover" />}</div>
+                  </TableCell>
+                  <TableCell className="font-medium">
+                    <div className="flex items-center gap-2" style={{ paddingLeft: c.depth * 24 }}>
+                      {c.depth > 0 && <CornerDownRight className="h-4 w-4 text-muted-foreground shrink-0" />}
+                      {hasChildren ? (
+                        <button
+                          onClick={() => toggleExpand(c.id)}
+                          className="flex items-center gap-1 hover:text-primary transition-colors text-left font-medium"
+                          type="button"
+                        >
+                          {isExpanded ? <ChevronDown className="h-4 w-4 shrink-0" /> : <ChevronRight className="h-4 w-4 shrink-0" />}
+                          <span>{c.name}</span>
+                        </button>
+                      ) : (
+                        <span>{c.name}</span>
+                      )}
+                      {c.subCount > 0 && (
+                        <Badge variant="outline" className="ml-2 text-xs font-normal">
+                          {c.subCount} alt kategori
+                        </Badge>
+                      )}
+                    </div>
+                  </TableCell>
+                  <TableCell className="font-mono text-xs text-muted-foreground">{c.slug}</TableCell>
+                  <TableCell className="text-center">{c.sort_order}</TableCell>
+                  <TableCell className="text-center">{c.productCount}</TableCell>
+                  <TableCell>{c.is_active ? <Badge variant="secondary">Aktif</Badge> : <Badge variant="outline">Pasif</Badge>}</TableCell>
+                  <TableCell>
+                    <div className="flex justify-end gap-1">
+                      <Button variant="ghost" size="icon" title="Alt Kategori Ekle" onClick={() => openNew(c.id)}><Plus className="h-4 w-4" /></Button>
+                      <Button variant="ghost" size="icon" title="Düzenle" onClick={() => openEdit(c)}><Pencil className="h-4 w-4" /></Button>
+                      <Button variant="ghost" size="icon" title="Sil" onClick={() => setToDelete(c)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       </Card>
