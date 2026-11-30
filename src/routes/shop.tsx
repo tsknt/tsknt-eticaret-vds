@@ -8,7 +8,7 @@ import {
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, SlidersHorizontal, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, SlidersHorizontal, X } from "lucide-react";
 import { Slider } from "@/components/ui/slider";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { formatTRY } from "@/lib/format";
@@ -19,6 +19,7 @@ import { filterStoreProducts, isProductInStock, matchesProductTag, type Availabi
 import { buildSpecFacets, normalizeSpecSelection } from "@/lib/spec-filters";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import type { Tables } from "@/integrations/supabase/types";
 
 type ShopSearch = {
   category?: string | undefined;
@@ -80,6 +81,85 @@ export const Route = createFileRoute("/shop")({
   component: ShopPage,
 });
 
+type StoreCategory = Tables<"categories"> & { children?: StoreCategory[] };
+
+function buildStoreCategoryTree(allCats: Tables<"categories">[]): StoreCategory[] {
+  const map = new Map<string, StoreCategory>();
+  allCats.forEach((c) => map.set(c.id, { ...c, children: [] }));
+  const roots: StoreCategory[] = [];
+  allCats.forEach((c) => {
+    const node = map.get(c.id)!;
+    if (c.parent_id && map.has(c.parent_id)) {
+      map.get(c.parent_id)!.children!.push(node);
+    } else {
+      roots.push(node);
+    }
+  });
+  return roots;
+}
+
+function CategoryAccordionItem({
+  category,
+  activeSlug,
+  expandedCats,
+  onSelect,
+  onToggleExpand,
+  depth = 0,
+}: {
+  category: StoreCategory;
+  activeSlug: string | undefined;
+  expandedCats: Set<string>;
+  onSelect: (slug: string) => void;
+  onToggleExpand: (id: string, e: React.MouseEvent) => void;
+  depth?: number;
+}) {
+  const hasChildren = category.children && category.children.length > 0;
+  const isExpanded = expandedCats.has(category.id);
+  const isSelected = activeSlug === category.slug;
+
+  return (
+    <li className="space-y-1">
+      <div className={cn("flex items-center justify-between", depth > 0 && "border-l border-border/60 pl-3 ml-2")}>
+        <button
+          type="button"
+          onClick={() => onSelect(category.slug)}
+          className={cn(
+            "text-left transition hover:text-foreground flex-1 py-1 text-[15px]",
+            isSelected ? "font-semibold text-foreground underline underline-offset-4" : "text-muted-foreground"
+          )}
+        >
+          {category.name}
+        </button>
+        {hasChildren && (
+          <button
+            type="button"
+            onClick={(e) => onToggleExpand(category.id, e)}
+            className="p-1 text-muted-foreground hover:text-foreground transition-colors"
+            aria-label={isExpanded ? "Daralt" : "Genişlet"}
+          >
+            {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+          </button>
+        )}
+      </div>
+      {hasChildren && isExpanded && (
+        <ul className="space-y-1 pt-1">
+          {category.children!.map((child) => (
+            <CategoryAccordionItem
+              key={child.id}
+              category={child}
+              activeSlug={activeSlug}
+              expandedCats={expandedCats}
+              onSelect={onSelect}
+              onToggleExpand={onToggleExpand}
+              depth={depth + 1}
+            />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
 function ShopPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: "/shop" });
@@ -88,10 +168,47 @@ function ShopPage() {
   const { data: specFilters = [] } = useQuery(specFiltersQuery);
   const set = (patch: Partial<ShopSearch>) => navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 
+  const categoryTree = useMemo(() => buildStoreCategoryTree(cats), [cats]);
+  const [expandedCats, setExpandedCats] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!search.category) return;
+    const active = cats.find((c) => c.slug === search.category);
+    if (!active) return;
+    const ancestors = new Set<string>();
+    let curr = active;
+    while (curr.parent_id) {
+      ancestors.add(curr.parent_id);
+      const parent = cats.find((c) => c.id === curr.parent_id);
+      if (!parent) break;
+      curr = parent;
+    }
+    setExpandedCats((prev) => {
+      const next = new Set(prev);
+      ancestors.forEach((id) => next.add(id));
+      return next;
+    });
+  }, [search.category, cats]);
+
+  const toggleCategoryExpand = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    setExpandedCats((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
   const activeCat = cats.find((c) => c.slug === search.category);
   const catIds = useMemo(() => {
     if (!activeCat) return null;
-    return new Set([activeCat.id, ...cats.filter((c) => c.parent_id === activeCat.id).map((c) => c.id)]);
+    const recursiveSubIds = (parentId: string): string[] => {
+      const subs = cats.filter((c) => c.parent_id === parentId);
+      return [parentId, ...subs.flatMap((s) => recursiveSubIds(s.id))];
+    };
+    return new Set(recursiveSubIds(activeCat.id));
   }, [activeCat, cats]);
 
   const allColors = useMemo(() => {
@@ -135,8 +252,6 @@ function ShopPage() {
     return r;
   }, [products, catIds, search]);
 
-  const roots = cats.filter((c) => !c.parent_id);
-  const collectionEntries = roots.flatMap((root) => [root, ...cats.filter((c) => c.parent_id === root.id)]);
   const hasFilters = !!(search.category || search.color || search.size || search.min || search.max || search.availability || search.brand || search.gender || search.metal || search.tag || (search.spec && Object.keys(search.spec).length > 0));
   const priceCeil = useMemo(() => Math.max(100, Math.ceil(Math.max(0, ...products.map((p) => p.base_price)) / 50) * 50), [products]);
   const [range, setRange] = useState<[number, number]>([search.min ?? 0, search.max ?? priceCeil]);
@@ -157,10 +272,28 @@ function ShopPage() {
   const filters = (
     <div className="divide-y">
       <FilterBlock title="Koleksiyon">
-        <ul className="space-y-2.5 text-[15px]">
-          <li><FacetButton selected={!search.category} onClick={() => set({ category: undefined })} label="Tüm ürünler" /></li>
-          {collectionEntries.map((category) => (
-            <li key={category.id}><FacetButton selected={search.category === category.slug} onClick={() => set({ category: category.slug })} label={category.name} /></li>
+        <ul className="space-y-2 text-[15px]">
+          <li>
+            <button
+              type="button"
+              onClick={() => set({ category: undefined })}
+              className={cn(
+                "text-left transition hover:text-foreground py-1",
+                !search.category ? "font-semibold text-foreground underline underline-offset-4" : "text-muted-foreground"
+              )}
+            >
+              Tüm ürünler
+            </button>
+          </li>
+          {categoryTree.map((category) => (
+            <CategoryAccordionItem
+              key={category.id}
+              category={category}
+              activeSlug={search.category}
+              expandedCats={expandedCats}
+              onSelect={(slug) => set({ category: slug })}
+              onToggleExpand={toggleCategoryExpand}
+            />
           ))}
         </ul>
       </FilterBlock>
@@ -283,10 +416,6 @@ function ShopPage() {
 
 function FilterBlock({ title, children }: { title: string; children: React.ReactNode }) {
   return <div className="py-7"><h3 className="mb-5 text-[17px] font-medium">{title}</h3>{children}</div>;
-}
-
-function FacetButton({ label, selected, onClick }: { label: string; selected: boolean; onClick: () => void }) {
-  return <button type="button" aria-pressed={selected} onClick={onClick} className={cn("text-left transition hover:text-foreground", selected ? "text-foreground" : "text-muted-foreground")}>{label}</button>;
 }
 
 function ManualFilter({ title, values, selected, count, onSelect }: { title: string; values: string[]; selected: string | undefined; count: (value: string) => number; onSelect: (value: string) => void }) {
