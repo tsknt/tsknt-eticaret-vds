@@ -1,10 +1,10 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Heart, Mail, Phone, Search, ShoppingBag, User, Menu } from "lucide-react";
+import { Heart, Mail, Phone, Search, ShoppingBag, User, Menu, ChevronDown, ChevronRight } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useCart } from "@/lib/cart";
-import { navigationMenuQuery, productsQuery, useStoreSettings } from "@/lib/store-data";
+import { categoriesQuery, navigationMenuQuery, productsQuery, useStoreSettings } from "@/lib/store-data";
 import { formatTRY } from "@/lib/format";
 import { buildNavigationTree } from "@/lib/navigation";
 import { CartDrawer } from "./CartDrawer";
@@ -83,6 +83,7 @@ function AnnouncementBar() {
 function StoreHeader() {
   const { count, favorites, setDrawerOpen } = useCart();
   const { data: menuItems = [] } = useQuery(navigationMenuQuery("header"));
+  const { data: activeCategories = [] } = useQuery(categoriesQuery);
   const { data: settings } = useStoreSettings();
   const roots = useMemo(() => buildNavigationTree(menuItems), [menuItems]);
   const [megaOpen, setMegaOpen] = useState<string | null>(null);
@@ -98,10 +99,27 @@ function StoreHeader() {
     return () => window.removeEventListener("scroll", on);
   }, []);
 
+  const parentCategories = useMemo(() => {
+    const map = new Map<string, any & { children: any[] }>();
+    activeCategories.forEach((c) => map.set(c.id, { ...c, children: [] }));
+    const treeRoots: any[] = [];
+    activeCategories.forEach((c) => {
+      const node = map.get(c.id)!;
+      if (c.parent_id && map.has(c.parent_id)) {
+        map.get(c.parent_id)!.children.push(node);
+      } else {
+        treeRoots.push(node);
+      }
+    });
+    return treeRoots;
+  }, [activeCategories]);
+
   const storeName = normalizeStoreName(settings?.store_name);
   const headerLogoHeight = normalizeHomepage(settings?.homepage_config).header_logo_height;
   const leftLogo = useStoreTheme().layout.headerStyle === "left-logo-search";
   const activeMega = roots.find((item) => item.id === megaOpen);
+  const isCollectionsMega = activeMega?.title.toLowerCase().includes("koleksiyon");
+
   const logo = (
     <Link
       to="/"
@@ -122,6 +140,7 @@ function StoreHeader() {
       )}
     </Link>
   );
+
   const icons = (
     <div className="flex shrink-0 items-center justify-end gap-3 sm:gap-5">
       <button
@@ -189,10 +208,12 @@ function StoreHeader() {
               <div
                 key={item.id}
                 onMouseEnter={() =>
-                  setMegaOpen(item.children.length || item.image_url ? item.id : null)
+                  setMegaOpen(item.children.length || item.image_url || item.title.toLowerCase().includes("koleksiyon") ? item.id : null)
                 }
+                className="relative flex items-center h-full"
               >
-                <MenuLink item={item} />
+                <MenuLink item={item} className="flex items-center gap-1" />
+                {item.title.toLowerCase().includes("koleksiyon") && <ChevronDown className="h-3.5 w-3.5 ml-0.5 text-muted-foreground" />}
               </div>
             ))}
           </nav>
@@ -214,13 +235,15 @@ function StoreHeader() {
               <div
                 key={item.id}
                 onMouseEnter={() =>
-                  setMegaOpen(item.children.length || item.image_url ? item.id : null)
+                  setMegaOpen(item.children.length || item.image_url || item.title.toLowerCase().includes("koleksiyon") ? item.id : null)
                 }
+                className="relative flex items-center h-full"
               >
                 <MenuLink
                   item={item}
-                  className="text-base font-medium transition-colors hover:text-muted-foreground"
+                  className="text-base font-medium transition-colors hover:text-muted-foreground flex items-center gap-1"
                 />
+                {item.title.toLowerCase().includes("koleksiyon") && <ChevronDown className="h-3.5 w-3.5 ml-1 text-muted-foreground" />}
               </div>
             ))}
           </nav>
@@ -229,50 +252,108 @@ function StoreHeader() {
       )}
 
       {activeMega && (
-        <div className="absolute inset-x-0 top-full hidden border-b bg-background shadow-lg lg:block">
-          <div className="container-store grid grid-cols-[repeat(3,minmax(0,1fr))_220px] gap-8 py-10">
-            {activeMega.children.map((child) => (
-              <div key={child.id}>
-                <MenuLink
-                  item={child}
-                  onClick={() => setMegaOpen(null)}
-                  className="text-sm font-bold uppercase tracking-wider hover:text-sale"
-                />
-                <ul className="mt-3 space-y-2">
-                  {child.children.map((grandchild) => (
-                    <li key={grandchild.id}>
-                      <MenuLink
-                        item={grandchild}
-                        onClick={() => setMegaOpen(null)}
-                        className="text-sm text-muted-foreground hover:text-foreground"
-                      />
-                    </li>
-                  ))}
-                </ul>
+        <div className="absolute inset-x-0 top-full hidden border-b bg-background shadow-xl lg:block">
+          {isCollectionsMega ? (
+            <div className="container-store py-10">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-8">
+                {parentCategories.map((rootCat) => (
+                  <div key={rootCat.id} className="space-y-3">
+                    <Link
+                      to="/shop"
+                      search={{ category: rootCat.slug }}
+                      onClick={() => setMegaOpen(null)}
+                      className="font-bold text-base hover:text-primary transition-colors block tracking-tight"
+                    >
+                      {rootCat.name}
+                    </Link>
+                    {rootCat.children && rootCat.children.length > 0 && (
+                      <ul className="space-y-2">
+                        {rootCat.children.slice(0, 5).fai?.map ? null : null}
+                        {rootCat.children.slice(0, 5).map((sub: any) => (
+                          <li key={sub.id}>
+                            <Link
+                              to="/shop"
+                              search={{ category: sub.slug }}
+                              onClick={() => setMegaOpen(null)}
+                              className="text-sm text-muted-foreground hover:text-foreground transition-colors block"
+                            >
+                              {sub.name}
+                            </Link>
+                          </li>
+                        ))}
+                        {rootCat.children.length > 5 && (
+                          <li>
+                            <Link
+                              to="/shop"
+                              search={{ category: rootCat.slug }}
+                              onClick={() => setMegaOpen(null)}
+                              className="text-xs font-medium text-primary hover:underline inline-flex items-center gap-1 pt-1"
+                            >
+                              Tümünü Gör →
+                            </Link>
+                          </li>
+                        )}
+                      </ul>
+                    )}
+                  </div>
+                ))}
               </div>
-            ))}
-            {(activeMega.image_url ||
-              activeMega.children.find((child) => child.image_url)?.image_url) && (
-              <MenuLink
-                item={activeMega}
-                onClick={() => setMegaOpen(null)}
-                className="group relative col-start-4 block overflow-hidden"
-              >
-                <img
-                  src={
-                    activeMega.image_url ??
-                    activeMega.children.find((child) => child.image_url)?.image_url ??
-                    ""
-                  }
-                  alt={activeMega.title}
-                  className="aspect-[4/5] w-full object-cover transition-transform duration-700 group-hover:scale-105"
-                />
-                <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-foreground/70 to-transparent p-4 text-sm font-semibold uppercase tracking-wider text-background">
-                  {activeMega.title}
-                </span>
-              </MenuLink>
-            )}
-          </div>
+              <div className="mt-8 pt-6 border-t flex items-center justify-between">
+                <p className="text-xs text-muted-foreground">Tüm kategori ve koleksiyonlarda en yeni trendler.</p>
+                <Link
+                  to="/shop"
+                  onClick={() => setMegaOpen(null)}
+                  className="text-sm font-semibold hover:underline inline-flex items-center gap-1 text-foreground"
+                >
+                  Tüm Koleksiyonları / Ürünleri Görüntüle →
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <div className="container-store grid grid-cols-[repeat(3,minmax(0,1fr))_220px] gap-8 py-10">
+              {activeMega.children.map((child) => (
+                <div key={child.id}>
+                  <MenuLink
+                    item={child}
+                    onClick={() => setMegaOpen(null)}
+                    className="text-sm font-bold uppercase tracking-wider hover:text-sale"
+                  />
+                  <ul className="mt-3 space-y-2">
+                    {child.children.map((grandchild) => (
+                      <li key={grandchild.id}>
+                        <MenuLink
+                          item={grandchild}
+                          onClick={() => setMegaOpen(null)}
+                          className="text-sm text-muted-foreground hover:text-foreground"
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+              {(activeMega.image_url ||
+                activeMega.children.find((child) => child.image_url)?.image_url) && (
+                <MenuLink
+                  item={activeMega}
+                  onClick={() => setMegaOpen(null)}
+                  className="group relative col-start-4 block overflow-hidden"
+                >
+                  <img
+                    src={
+                      activeMega.image_url ??
+                      activeMega.children.find((child) => child.image_url)?.image_url ??
+                      ""
+                    }
+                    alt={activeMega.title}
+                    className="aspect-[4/5] w-full object-cover transition-transform duration-700 group-hover:scale-105"
+                  />
+                  <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-foreground/70 to-transparent p-4 text-sm font-semibold uppercase tracking-wider text-background">
+                    {activeMega.title}
+                  </span>
+                </MenuLink>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -284,7 +365,55 @@ function StoreHeader() {
           </SheetTitle>
           <nav className="mt-8 flex flex-col gap-4">
             {roots.map((item) =>
-              item.children.length ? (
+              item.title.toLowerCase().includes("koleksiyon") ? (
+                <details key={item.id} className="group border-b pb-3">
+                  <summary className="flex cursor-pointer list-none items-center justify-between text-base font-medium">
+                    <span>{item.title}</span>
+                    <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" />
+                  </summary>
+                  <div className="mt-3 flex flex-col gap-3 pl-4">
+                    <Link
+                      to="/shop"
+                      onClick={() => setMobileOpen(false)}
+                      className="text-sm font-medium text-foreground hover:underline"
+                    >
+                      Tüm Koleksiyonlar
+                    </Link>
+                    {parentCategories.map((rootCat) => (
+                      <details key={rootCat.id} className="group/sub border-l pl-3 py-1">
+                        <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-medium">
+                          <Link
+                            to="/shop"
+                            search={{ category: rootCat.slug }}
+                            onClick={() => setMobileOpen(false)}
+                            className="hover:underline"
+                          >
+                            {rootCat.name}
+                          </Link>
+                          {rootCat.children && rootCat.children.length > 0 && (
+                            <ChevronDown className="h-3.5 w-3.5 transition-transform group-open/sub:rotate-180" />
+                          )}
+                        </summary>
+                        {rootCat.children && rootCat.children.length > 0 && (
+                          <div className="mt-2 flex flex-col gap-2 pl-3 border-l">
+                            {rootCat.children.map((sub: any) => (
+                              <Link
+                                key={sub.id}
+                                to="/shop"
+                                search={{ category: sub.slug }}
+                                onClick={() => setMobileOpen(false)}
+                                className="text-xs text-muted-foreground hover:text-foreground"
+                              >
+                                {sub.name}
+                              </Link>
+                            ))}
+                          </div>
+                        )}
+                      </details>
+                    ))}
+                  </div>
+                </details>
+              ) : item.children.length ? (
                 <details key={item.id} className="group border-b pb-3">
                   <summary className="flex cursor-pointer list-none items-center justify-between text-base font-medium">
                     {item.title}
