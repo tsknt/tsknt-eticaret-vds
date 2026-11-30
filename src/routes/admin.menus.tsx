@@ -220,7 +220,7 @@ function MenusPage() {
             <TableRow>
               <TableHead>Menü</TableHead>
               <TableHead>Bağlantı</TableHead>
-              <TableHead>Rozet</TableHead>
+              <TableHead>Rozet / Mega Tür</TableHead>
               <TableHead>Görsel</TableHead>
               <TableHead className="text-center">Sıra</TableHead>
               <TableHead>Durum</TableHead>
@@ -386,13 +386,17 @@ function MenusPage() {
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="menu-badge">Rozet (Yeni / İndirim)</Label>
-                  <Input
-                    id="menu-badge"
-                    value={editing.form.badge_text}
-                    onChange={(event) => set({ badge_text: event.target.value })}
-                    placeholder="Örn. Yeni"
-                  />
+                  <Label>Menü Türü / Mega Menü</Label>
+                  <Select
+                    value={editing.form.badge_text === "Kategori Mega Menü" ? "mega_categories" : "normal"}
+                    onValueChange={(val) => set({ badge_text: val === "mega_categories" ? "Kategori Mega Menü" : "" })}
+                  >
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="normal">Standart Bağlantı / Özel Menü</SelectItem>
+                      <SelectItem value="mega_categories">Kategori Ağacı Mega Menüsü</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="menu-sort">Sıra Numarası</Label>

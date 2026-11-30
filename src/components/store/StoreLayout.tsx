@@ -80,12 +80,23 @@ function AnnouncementBar() {
   );
 }
 
+const DEFAULT_HEADER_ROOTS = [
+  { id: "def-1", menu_location: "header", title: "Ana Sayfa", url: "/", parent_id: null, sort_order: 0, is_active: true, badge_text: null, image_url: null, children: [] },
+  { id: "def-2", menu_location: "header", title: "Ürünler", url: "/shop", parent_id: null, sort_order: 1, is_active: true, badge_text: null, image_url: null, children: [] },
+  { id: "def-3", menu_location: "header", title: "Kategoriler", url: "/shop", parent_id: null, sort_order: 2, is_active: true, badge_text: "Kategori Mega Menü", image_url: null, children: [] },
+  { id: "def-4", menu_location: "header", title: "Hakkımızda", url: "/sayfa/hakkimizda", parent_id: null, sort_order: 3, is_active: true, badge_text: null, image_url: null, children: [] },
+  { id: "def-5", menu_location: "header", title: "İletişim", url: "/iletisim", parent_id: null, sort_order: 4, is_active: true, badge_text: null, image_url: null, children: [] },
+];
+
 function StoreHeader() {
   const { count, favorites, setDrawerOpen } = useCart();
   const { data: menuItems = [] } = useQuery(navigationMenuQuery("header"));
   const { data: activeCategories = [] } = useQuery(categoriesQuery);
   const { data: settings } = useStoreSettings();
-  const roots = useMemo(() => buildNavigationTree(menuItems), [menuItems]);
+  const roots = useMemo(() => {
+    const t = buildNavigationTree(menuItems);
+    return t.length > 0 ? t : DEFAULT_HEADER_ROOTS;
+  }, [menuItems]);
   const [megaOpen, setMegaOpen] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -118,7 +129,7 @@ function StoreHeader() {
   const headerLogoHeight = normalizeHomepage(settings?.homepage_config).header_logo_height;
   const leftLogo = useStoreTheme().layout.headerStyle === "left-logo-search";
   const activeMega = roots.find((item) => item.id === megaOpen);
-  const isCollectionsMega = activeMega?.title.toLowerCase().includes("koleksiyon");
+  const isCategoriesMega = activeMega?.badge_text === "Kategori Mega Menü" || activeMega?.title.toLowerCase().includes("kategori") || activeMega?.title.toLowerCase().includes("koleksiyon");
 
   const logo = (
     <Link
@@ -204,18 +215,19 @@ function StoreHeader() {
             {icons}
           </div>
           <nav className="container-store hidden h-11 items-center gap-7 border-t lg:flex">
-            {roots.map((item) => (
-              <div
-                key={item.id}
-                onMouseEnter={() =>
-                  setMegaOpen(item.children.length || item.image_url || item.title.toLowerCase().includes("koleksiyon") ? item.id : null)
-                }
-                className="relative flex items-center h-full"
-              >
-                <MenuLink item={item} className="flex items-center gap-1" />
-                {item.title.toLowerCase().includes("koleksiyon") && <ChevronDown className="h-3.5 w-3.5 ml-0.5 text-muted-foreground" />}
-              </div>
-            ))}
+            {roots.map((item) => {
+              const hasMega = item.children.length > 0 || item.image_url || item.badge_text === "Kategori Mega Menü" || item.title.toLowerCase().includes("kategori") || item.title.toLowerCase().includes("koleksiyon");
+              return (
+                <div
+                  key={item.id}
+                  onMouseEnter={() => setMegaOpen(hasMega ? item.id : null)}
+                  className="relative flex items-center h-full"
+                >
+                  <MenuLink item={item} className="flex items-center gap-1" />
+                  {hasMega && <ChevronDown className="h-3.5 w-3.5 ml-0.5 text-muted-foreground" />}
+                </div>
+              );
+            })}
           </nav>
         </>
       ) : (
@@ -231,21 +243,22 @@ function StoreHeader() {
             {logo}
           </div>
           <nav className="hidden min-w-0 items-center justify-center gap-7 lg:flex">
-            {roots.map((item) => (
-              <div
-                key={item.id}
-                onMouseEnter={() =>
-                  setMegaOpen(item.children.length || item.image_url || item.title.toLowerCase().includes("koleksiyon") ? item.id : null)
-                }
-                className="relative flex items-center h-full"
-              >
-                <MenuLink
-                  item={item}
-                  className="text-base font-medium transition-colors hover:text-muted-foreground flex items-center gap-1"
-                />
-                {item.title.toLowerCase().includes("koleksiyon") && <ChevronDown className="h-3.5 w-3.5 ml-1 text-muted-foreground" />}
-              </div>
-            ))}
+            {roots.map((item) => {
+              const hasMega = item.children.length > 0 || item.image_url || item.badge_text === "Kategori Mega Menü" || item.title.toLowerCase().includes("kategori") || item.title.toLowerCase().includes("koleksiyon");
+              return (
+                <div
+                  key={item.id}
+                  onMouseEnter={() => setMegaOpen(hasMega ? item.id : null)}
+                  className="relative flex items-center h-full"
+                >
+                  <MenuLink
+                    item={item}
+                    className="text-base font-medium transition-colors hover:text-muted-foreground flex items-center gap-1"
+                  />
+                  {hasMega && <ChevronDown className="h-3.5 w-3.5 ml-1 text-muted-foreground" />}
+                </div>
+              );
+            })}
           </nav>
           {icons}
         </div>
@@ -253,7 +266,7 @@ function StoreHeader() {
 
       {activeMega && (
         <div className="absolute inset-x-0 top-full hidden border-b bg-background shadow-xl lg:block">
-          {isCollectionsMega ? (
+          {isCategoriesMega ? (
             <div className="container-store py-10">
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-8">
                 {parentCategories.map((rootCat) => (
@@ -268,7 +281,6 @@ function StoreHeader() {
                     </Link>
                     {rootCat.children && rootCat.children.length > 0 && (
                       <ul className="space-y-2">
-                        {rootCat.children.slice(0, 5).fai?.map ? null : null}
                         {rootCat.children.slice(0, 5).map((sub: any) => (
                           <li key={sub.id}>
                             <Link
@@ -364,8 +376,9 @@ function StoreHeader() {
             {storeName}
           </SheetTitle>
           <nav className="mt-8 flex flex-col gap-4">
-            {roots.map((item) =>
-              item.title.toLowerCase().includes("koleksiyon") ? (
+            {roots.map((item) => {
+              const isCatMega = item.badge_text === "Kategori Mega Menü" || item.title.toLowerCase().includes("kategori") || item.title.toLowerCase().includes("koleksiyon");
+              return isCatMega ? (
                 <details key={item.id} className="group border-b pb-3">
                   <summary className="flex cursor-pointer list-none items-center justify-between text-base font-medium">
                     <span>{item.title}</span>
@@ -377,7 +390,7 @@ function StoreHeader() {
                       onClick={() => setMobileOpen(false)}
                       className="text-sm font-medium text-foreground hover:underline"
                     >
-                      Tüm Koleksiyonlar
+                      Tüm Ürünler / Koleksiyonlar
                     </Link>
                     {parentCategories.map((rootCat) => (
                       <details key={rootCat.id} className="group/sub border-l pl-3 py-1">
@@ -459,8 +472,8 @@ function StoreHeader() {
                   onClick={() => setMobileOpen(false)}
                   className="text-base font-medium"
                 />
-              ),
-            )}
+              );
+            })}
           </nav>
         </SheetContent>
       </Sheet>
