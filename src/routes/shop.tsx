@@ -11,6 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, SlidersHorizontal, X } from "lucide-react";
 import { Slider } from "@/components/ui/slider";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { formatTRY } from "@/lib/format";
 import { StoreLayout } from "@/components/store/StoreLayout";
 import { ProductCard } from "@/components/store/ProductCard";
@@ -215,21 +216,85 @@ function ShopPage() {
     return new Set(recursiveSubIds(activeCat.id));
   }, [activeCat, cats]);
 
+  // Contextual pool based on active category
+  const pool = useMemo(() => {
+    if (!catIds) return products;
+    return products.filter((p) => !!p.category_id && catIds.has(p.category_id));
+  }, [products, catIds]);
+
+  // Auto-reset invalid filter selections when category changes
+  useEffect(() => {
+    const patch: Partial<ShopSearch> = {};
+    if (search.brand && !pool.some((p) => p.brand === search.brand)) patch.brand = undefined;
+    if (search.gender && !pool.some((p) => p.gender === search.gender)) patch.gender = undefined;
+    if (search.metal && !pool.some((p) => p.metal === search.metal)) patch.metal = undefined;
+    if (search.color && !pool.some((p) => uniqueColors(p).some((c) => c.name === search.color))) patch.color = undefined;
+    if (search.size && !pool.some((p) => uniqueSizes(p).includes(search.size!))) patch.size = undefined;
+    if (search.tag && !pool.some((p) => matchesProductTag(p, search.tag!))) patch.tag = undefined;
+    if (search.availability) {
+      const count = pool.filter((p) => (search.availability === "in" ? isProductInStock(p) : !isProductInStock(p))).length;
+      if (count === 0) patch.availability = undefined;
+    }
+    if (Object.keys(patch).length > 0) {
+      set(patch);
+    }
+  }, [pool, search]);
+
+  const [priceMin, priceMax] = useMemo(() => {
+    if (pool.length === 0) return [0, 1000];
+    const prices = pool.map((p) => p.base_price);
+    const min = Math.floor(Math.min(...prices));
+    const max = Math.ceil(Math.max(...prices));
+    return [min, Math.max(min + 1, max)];
+  }, [pool]);
+
+  const priceCeil = priceMax;
+
   const allColors = useMemo(() => {
-    const m = new Map<string, string>();
-    products.forEach((p) => uniqueColors(p).forEach((c) => m.set(c.name, c.hex)));
-    return [...m];
-  }, [products]);
-  const allSizes = useMemo(() => [...new Set(products.flatMap(uniqueSizes))], [products]);
-  const sortedValues = (values: (string | null)[]) => [...new Set(values.filter((value): value is string => !!value?.trim()))].sort((a, b) => a.localeCompare(b, "tr"));
-  const allBrands = useMemo(() => sortedValues(products.map((p) => p.brand)), [products]);
-  const allGenders = useMemo(() => sortedValues(products.map((p) => p.gender)), [products]);
-  const allMetals = useMemo(() => sortedValues(products.map((p) => p.metal)), [products]);
-  const allTags = useMemo(() => sortedValues(products.flatMap((p) => p.tags)), [products]);
+    const m = new Map<string, { hex: string; count: number }>();
+    pool.forEach((p) => uniqueColors(p).forEach((c) => {
+      const cur = m.get(c.name) ?? { hex: c.hex, count: 0 };
+      cur.count++;
+      m.set(c.name, cur);
+    }));
+    return [...m].filter(([_, v]) => v.count > 0);
+  }, [pool]);
+
+  const allSizes = useMemo(() => {
+    const counts = new Map<string, number>();
+    pool.forEach((p) => uniqueSizes(p).forEach((s) => counts.set(s, (counts.get(s) ?? 0) + 1)));
+    return [...counts.entries()].filter(([_, count]) => count > 0).map(([name]) => name).sort((a, b) => a.localeCompare(b, "tr"));
+  }, [pool]);
+
+  const sortedValuesWithCounts = (field: "brand" | "gender" | "metal") => {
+    const counts = new Map<string, number>();
+    pool.forEach((p) => {
+      const val = p[field];
+      if (val?.trim()) counts.set(val, (counts.get(val) ?? 0) + 1);
+    });
+    return [...counts.entries()].filter(([_, count]) => count > 0).sort((a, b) => a[0].localeCompare(b[0], "tr"));
+  };
+
+  const allBrands = useMemo(() => sortedValuesWithCounts("brand"), [pool]);
+  const allGenders = useMemo(() => sortedValuesWithCounts("gender"), [pool]);
+  const allMetals = useMemo(() => sortedValuesWithCounts("metal"), [pool]);
+
+  const allTags = useMemo(() => {
+    const counts = new Map<string, number>();
+    pool.forEach((p) => (p.tags ?? []).forEach((t) => {
+      if (t?.trim()) counts.set(t, (counts.get(t) ?? 0) + 1);
+    }));
+    return [...counts.entries()].filter(([_, count]) => count > 0).sort((a, b) => a[0].localeCompare(b[0], "tr"));
+  }, [pool]);
+
   const specGroups = useMemo(() => {
-    const pool = catIds ? products.filter((p) => !!p.category_id && catIds.has(p.category_id)) : products;
-    return buildSpecFacets(pool, specFilters);
-  }, [products, catIds, specFilters]);
+    const facets = buildSpecFacets(pool, specFilters);
+    return facets.map((g) => ({
+      ...g,
+      options: g.options.filter((o) => o.count > 0),
+    })).filter((g) => g.options.length > 0);
+  }, [pool, specFilters]);
+
   const toggleSpec = (key: string, value: string) => {
     const next = { ...(search.spec ?? {}) };
     if (next[key] === value) delete next[key];
@@ -238,7 +303,7 @@ function ShopPage() {
   };
 
   const list = useMemo(() => {
-    const r = filterStoreProducts(products, {
+    const r = filterStoreProducts(pool, {
       categoryIds: catIds,
       color: search.color,
       size: search.size,
@@ -254,116 +319,213 @@ function ShopPage() {
     if (search.sort === "price-asc") r.sort((a, b) => a.base_price - b.base_price);
     else if (search.sort === "price-desc") r.sort((a, b) => b.base_price - a.base_price);
     return r;
-  }, [products, catIds, search]);
+  }, [pool, catIds, search]);
 
   const hasFilters = !!(search.category || search.color || search.size || search.min || search.max || search.availability || search.brand || search.gender || search.metal || search.tag || (search.spec && Object.keys(search.spec).length > 0));
-  const priceCeil = useMemo(() => Math.max(100, Math.ceil(Math.max(0, ...products.map((p) => p.base_price)) / 50) * 50), [products]);
-  const [range, setRange] = useState<[number, number]>([search.min ?? 0, search.max ?? priceCeil]);
-  useEffect(() => { setRange([search.min ?? 0, search.max ?? priceCeil]); }, [search.min, search.max, priceCeil]);
+  
+  const [range, setRange] = useState<[number, number]>([search.min ?? priceMin, search.max ?? priceCeil]);
+  useEffect(() => { setRange([search.min ?? priceMin, search.max ?? priceCeil]); }, [search.min, search.max, priceMin, priceCeil]);
+
   const [cols, setCols] = useState(3);
   const [open, setOpen] = useState(false);
   const inCat = (p: StoreProduct) => !catIds || (!!p.category_id && catIds.has(p.category_id));
-  const countColor = (n: string) => products.filter((p) => inCat(p) && p.variants.some((v) => v.color_name === n)).length;
-  const countSize = (n: string) => products.filter((p) => inCat(p) && p.variants.some((v) => v.size === n)).length;
-  const inStockCount = products.filter((p) => inCat(p) && isProductInStock(p)).length;
-  const outOfStockCount = products.filter((p) => inCat(p) && !isProductInStock(p)).length;
-  const countTag = (tag: ProductTagFilter) => products.filter((p) => inCat(p) && matchesProductTag(p, tag)).length;
-  const countField = (field: "brand" | "gender" | "metal", value: string) => products.filter((p) => inCat(p) && p[field] === value).length;
-  const popularProducts = useMemo(() => products.filter(inCat).sort((a, b) => Number(b.is_featured) - Number(a.is_featured)).slice(0, 8), [products, catIds]);
+  const countColor = (n: string) => pool.filter((p) => p.variants.some((v) => v.color_name === n)).length;
+  const countSize = (n: string) => pool.filter((p) => p.variants.some((v) => v.size === n)).length;
+  const inStockCount = pool.filter((p) => isProductInStock(p)).length;
+  const outOfStockCount = pool.filter((p) => !isProductInStock(p)).length;
+  const countTag = (tag: ProductTagFilter) => pool.filter((p) => matchesProductTag(p, tag)).length;
+  const countField = (field: "brand" | "gender" | "metal", value: string) => pool.filter((p) => p[field] === value).length;
+  const popularProducts = useMemo(() => pool.sort((a, b) => Number(b.is_featured) - Number(a.is_featured)).slice(0, 8), [pool]);
   const pad = (n: number) => `(${String(n).padStart(2, "0")})`;
   const gridCls = { 2: "md:grid-cols-2", 3: "md:grid-cols-3", 4: "md:grid-cols-3 xl:grid-cols-4", 5: "md:grid-cols-3 xl:grid-cols-5" }[cols];
 
+  const defaultAccordionValues = useMemo(() => {
+    const vals = ["collection", "price"];
+    if (allBrands.length > 0) vals.push("brand");
+    if (search.brand) vals.push("brand");
+    if (search.availability && (inStockCount > 0 || outOfStockCount > 0)) vals.push("availability");
+    if (allGenders.length > 0 && search.gender) vals.push("gender");
+    if (allMetals.length > 0 && search.metal) vals.push("metal");
+    if (allColors.length > 0 && search.color) vals.push("color");
+    if (allSizes.length > 0 && search.size) vals.push("size");
+    if (search.tag) vals.push("tag");
+    specGroups.forEach((g) => {
+      if (search.spec?.[g.key]) vals.push(`spec-${g.key}`);
+    });
+    return [...new Set(vals)];
+  }, [search, allBrands, allGenders, allMetals, allColors, allSizes, specGroups, inStockCount, outOfStockCount]);
+
   const filters = (
-    <div className="divide-y">
-      <FilterBlock title="Koleksiyon">
-        <ul className="space-y-2 text-[15px]">
-          <li>
-            <button
-              type="button"
-              onClick={() => set({ category: undefined })}
-              className={cn(
-                "text-left transition hover:text-foreground py-1",
-                !search.category ? "font-semibold text-foreground underline underline-offset-4" : "text-muted-foreground"
+    <Accordion type="multiple" defaultValue={defaultAccordionValues} className="w-full">
+      <AccordionItem value="collection">
+        <AccordionTrigger className="text-[17px] font-medium py-3">Koleksiyon</AccordionTrigger>
+        <AccordionContent>
+          <ul className="space-y-2 text-[15px] pt-1">
+            <li>
+              <button
+                type="button"
+                onClick={() => set({ category: undefined })}
+                className={cn(
+                  "text-left transition hover:text-foreground py-1",
+                  !search.category ? "font-semibold text-foreground underline underline-offset-4" : "text-muted-foreground"
+                )}
+              >
+                Tüm ürünler
+              </button>
+            </li>
+            {categoryTree.map((category) => (
+              <CategoryAccordionItem
+                key={category.id}
+                category={category}
+                activeSlug={search.category}
+                expandedCats={expandedCats}
+                onSelect={(slug) => set({ category: slug })}
+                onToggleExpand={toggleCategoryExpand}
+              />
+            ))}
+          </ul>
+        </AccordionContent>
+      </AccordionItem>
+
+      <AccordionItem value="price">
+        <AccordionTrigger className="text-[17px] font-medium py-3">Fiyat</AccordionTrigger>
+        <AccordionContent className="pt-2">
+          <Slider min={priceMin} max={priceCeil} step={10} value={range} onValueChange={(v) => setRange([v[0] ?? priceMin, v[1] ?? priceCeil])}
+            onValueCommit={(v) => set({ min: (v[0] ?? priceMin) <= priceMin ? undefined : v[0], max: (v[1] ?? priceCeil) >= priceCeil ? undefined : v[1] })} className="px-1.5" />
+          <p className="mt-4 text-[15px] text-muted-foreground">Fiyat: <span className="text-foreground">{formatTRY(range[0])} – {formatTRY(range[1])}</span></p>
+        </AccordionContent>
+      </AccordionItem>
+
+      {allBrands.length > 0 && (
+        <AccordionItem value="brand">
+          <AccordionTrigger className="text-[17px] font-medium py-3">Marka</AccordionTrigger>
+          <AccordionContent>
+            <CompactList
+              items={allBrands}
+              renderItem={([val, cnt]) => (
+                <li key={val}>
+                  <RadioFacet label={val} count={cnt} selected={search.brand === val} onClick={() => set({ brand: search.brand === val ? undefined : val })} />
+                </li>
               )}
-            >
-              Tüm ürünler
-            </button>
-          </li>
-          {categoryTree.map((category) => (
-            <CategoryAccordionItem
-              key={category.id}
-              category={category}
-              activeSlug={search.category}
-              expandedCats={expandedCats}
-              onSelect={(slug) => set({ category: slug })}
-              onToggleExpand={toggleCategoryExpand}
             />
-          ))}
-        </ul>
-      </FilterBlock>
-      <FilterBlock title="Fiyat">
-        <Slider min={0} max={priceCeil} step={10} value={range} onValueChange={(v) => setRange([v[0] ?? 0, v[1] ?? priceCeil])}
-          onValueCommit={(v) => set({ min: v[0] || undefined, max: (v[1] ?? priceCeil) >= priceCeil ? undefined : v[1] })} className="px-1.5" />
-        <p className="mt-4 text-[15px] text-muted-foreground">Fiyat: <span className="text-foreground">{formatTRY(range[0])} – {formatTRY(range[1])}</span></p>
-      </FilterBlock>
-      <ManualFilter title="Marka" values={allBrands} selected={search.brand} count={(value) => countField("brand", value)} onSelect={(value) => set({ brand: search.brand === value ? undefined : value })} />
-      <FilterBlock title="Stok durumu">
-        <ul className="space-y-2.5">
-          <AvailabilityRow label="Stokta var" value="in" selected={search.availability} count={inStockCount} onSelect={(value) => set({ availability: search.availability === value ? undefined : value })} />
-          <AvailabilityRow label="Stokta yok" value="out" selected={search.availability} count={outOfStockCount} onSelect={(value) => set({ availability: search.availability === value ? undefined : value })} />
-        </ul>
-      </FilterBlock>
-      <ManualFilter title="Hedef Kitle" values={allGenders} selected={search.gender} count={(value) => countField("gender", value)} onSelect={(value) => set({ gender: search.gender === value ? undefined : value })} />
-      <ManualFilter title="Metal / Malzeme" values={allMetals} selected={search.metal} count={(value) => countField("metal", value)} onSelect={(value) => set({ metal: search.metal === value ? undefined : value })} />
+          </AccordionContent>
+        </AccordionItem>
+      )}
+
+      {(inStockCount > 0 || outOfStockCount > 0) && (
+        <AccordionItem value="availability">
+          <AccordionTrigger className="text-[17px] font-medium py-3">Stok durumu</AccordionTrigger>
+          <AccordionContent>
+            <ul className="space-y-2.5 pt-1">
+              {inStockCount > 0 && <AvailabilityRow label="Stokta var" value="in" selected={search.availability} count={inStockCount} onSelect={(value) => set({ availability: search.availability === value ? undefined : value })} />}
+              {outOfStockCount > 0 && <AvailabilityRow label="Stokta yok" value="out" selected={search.availability} count={outOfStockCount} onSelect={(value) => set({ availability: search.availability === value ? undefined : value })} />}
+            </ul>
+          </AccordionContent>
+        </AccordionItem>
+      )}
+
+      {allGenders.length > 0 && (
+        <AccordionItem value="gender">
+          <AccordionTrigger className="text-[17px] font-medium py-3">Hedef Kitle</AccordionTrigger>
+          <AccordionContent>
+            <CompactList
+              items={allGenders}
+              renderItem={([val, cnt]) => (
+                <li key={val}>
+                  <RadioFacet label={val} count={cnt} selected={search.gender === val} onClick={() => set({ gender: search.gender === val ? undefined : val })} />
+                </li>
+              )}
+            />
+          </AccordionContent>
+        </AccordionItem>
+      )}
+
+      {allMetals.length > 0 && (
+        <AccordionItem value="metal">
+          <AccordionTrigger className="text-[17px] font-medium py-3">Metal / Malzeme</AccordionTrigger>
+          <AccordionContent>
+            <CompactList
+              items={allMetals}
+              renderItem={([val, cnt]) => (
+                <li key={val}>
+                  <RadioFacet label={val} count={cnt} selected={search.metal === val} onClick={() => set({ metal: search.metal === val ? undefined : val })} />
+                </li>
+              )}
+            />
+          </AccordionContent>
+        </AccordionItem>
+      )}
+
       {specGroups.map((group) => (
-        <FilterBlock key={group.key} title={group.label}>
-          <ul className="space-y-2.5">
-            {group.options.map((option) => (
-              <li key={option.value}>
-                <RadioFacet label={option.value} count={option.count} selected={search.spec?.[group.key] === option.value} onClick={() => toggleSpec(group.key, option.value)} />
-              </li>
-            ))}
-          </ul>
-        </FilterBlock>
+        <AccordionItem key={group.key} value={`spec-${group.key}`}>
+          <AccordionTrigger className="text-[17px] font-medium py-3">{group.label}</AccordionTrigger>
+          <AccordionContent>
+            <CompactList
+              items={group.options}
+              renderItem={(option) => (
+                <li key={option.value}>
+                  <RadioFacet label={option.value} count={option.count} selected={search.spec?.[group.key] === option.value} onClick={() => toggleSpec(group.key, option.value)} />
+                </li>
+              )}
+            />
+          </AccordionContent>
+        </AccordionItem>
       ))}
+
       {allColors.length > 0 && (
-        <FilterBlock title="Renk">
-          <ul className="space-y-2.5">
-            {allColors.map(([name, hex]) => (
-              <li key={name}>
-                <button type="button" aria-pressed={search.color === name} onClick={() => set({ color: search.color === name ? undefined : name })} className="group flex w-full items-center gap-3 text-[15px]">
-                  <span className={cn("h-[18px] w-[18px] shrink-0 rounded-full border p-0.5", search.color === name ? "border-foreground" : "border-border")}><span className="block h-full w-full rounded-full" style={{ backgroundColor: hex }} /></span>
-                  <span className={cn("min-w-0 flex-1 text-left group-hover:text-foreground", search.color === name ? "text-foreground" : "text-muted-foreground")}>{name}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">{pad(countColor(name))}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </FilterBlock>
+        <AccordionItem value="color">
+          <AccordionTrigger className="text-[17px] font-medium py-3">Renk</AccordionTrigger>
+          <AccordionContent>
+            <CompactList
+              items={allColors}
+              renderItem={([name, { hex, count }]) => (
+                <li key={name}>
+                  <button type="button" aria-pressed={search.color === name} onClick={() => set({ color: search.color === name ? undefined : name })} className="group flex w-full items-center gap-3 text-[15px] py-1">
+                    <span className={cn("h-[18px] w-[18px] shrink-0 rounded-full border p-0.5", search.color === name ? "border-foreground" : "border-border")}><span className="block h-full w-full rounded-full" style={{ backgroundColor: hex }} /></span>
+                    <span className={cn("min-w-0 flex-1 text-left group-hover:text-foreground", search.color === name ? "text-foreground" : "text-muted-foreground")}>{name}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground">{pad(count)}</span>
+                  </button>
+                </li>
+              )}
+            />
+          </AccordionContent>
+        </AccordionItem>
       )}
+
       {allSizes.length > 0 && (
-        <FilterBlock title="Seçenek">
-          <ul className="space-y-2.5">
-            {allSizes.map((name) => (
-              <li key={name}>
-                <RadioFacet label={name} count={countSize(name)} selected={search.size === name} onClick={() => set({ size: search.size === name ? undefined : name })} />
-              </li>
-            ))}
-          </ul>
-        </FilterBlock>
+        <AccordionItem value="size">
+          <AccordionTrigger className="text-[17px] font-medium py-3">Seçenek</AccordionTrigger>
+          <AccordionContent>
+            <CompactList
+              items={allSizes}
+              renderItem={(name) => (
+                <li key={name}>
+                  <RadioFacet label={name} count={countSize(name)} selected={search.size === name} onClick={() => set({ size: search.size === name ? undefined : name })} />
+                </li>
+              )}
+            />
+          </AccordionContent>
+        </AccordionItem>
       )}
-      <FilterBlock title="Etiket">
-        <div className="flex flex-wrap gap-2">
-          <TagButton label="İndirimli" count={countTag("sale")} selected={search.tag === "sale"} onClick={() => set({ tag: search.tag === "sale" ? undefined : "sale" })} />
-          <TagButton label="Öne çıkan" count={countTag("featured")} selected={search.tag === "featured"} onClick={() => set({ tag: search.tag === "featured" ? undefined : "featured" })} />
-          {allTags.map((tag) => <TagButton key={tag} label={tag} count={countTag(tag)} selected={search.tag === tag} onClick={() => set({ tag: search.tag === tag ? undefined : tag })} />)}
-        </div>
-      </FilterBlock>
+
+      {(allTags.length > 0 || countTag("sale") > 0 || countTag("featured") > 0) && (
+        <AccordionItem value="tag">
+          <AccordionTrigger className="text-[17px] font-medium py-3">Etiket</AccordionTrigger>
+          <AccordionContent className="pt-2">
+            <div className="flex flex-wrap gap-2">
+              {countTag("sale") > 0 && <TagButton label="İndirimli" count={countTag("sale")} selected={search.tag === "sale"} onClick={() => set({ tag: search.tag === "sale" ? undefined : "sale" })} />}
+              {countTag("featured") > 0 && <TagButton label="Öne çıkan" count={countTag("featured")} selected={search.tag === "featured"} onClick={() => set({ tag: search.tag === "featured" ? undefined : "featured" })} />}
+              {allTags.map(([tag, cnt]) => cnt > 0 && <TagButton key={tag} label={tag} count={cnt} selected={search.tag === tag} onClick={() => set({ tag: search.tag === tag ? undefined : tag })} />)}
+            </div>
+          </AccordionContent>
+        </AccordionItem>
+      )}
+
       {hasFilters && (
         <div className="py-6"><button onClick={() => navigate({ search: { sort: search.sort }, replace: true })} className="flex items-center gap-1 text-sm underline underline-offset-4"><X className="h-3 w-3" /> Filtreleri temizle</button></div>
       )}
       <PopularProducts products={popularProducts} resetKey={activeCat?.id ?? "all"} />
-    </div>
+    </Accordion>
   );
 
   return (
@@ -382,7 +544,7 @@ function ShopPage() {
         </div>
       </section>
       <div className="container-store grid gap-10 pt-12 lg:grid-cols-[265px_minmax(0,1fr)] lg:gap-16">
-        <aside className="hidden min-w-0 lg:block [&>div>div:first-child]:pt-0">{filters}</aside>
+        <aside className="hidden min-w-0 lg:block">{filters}</aside>
         <div className="min-w-0">
           <div className="mb-8 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 sm:flex sm:flex-wrap sm:justify-between">
             <div className="flex min-w-0 items-center gap-4">
@@ -426,15 +588,29 @@ function FilterBlock({ title, children }: { title: string; children: React.React
   return <div className="py-7"><h3 className="mb-5 text-[17px] font-medium">{title}</h3>{children}</div>;
 }
 
-function ManualFilter({ title, values, selected, count, onSelect }: { title: string; values: string[]; selected: string | undefined; count: (value: string) => number; onSelect: (value: string) => void }) {
-  return <FilterBlock title={title}>
-    {values.length ? <ul className="space-y-2.5">{values.map((value) => <li key={value}><RadioFacet label={value} count={count(value)} selected={selected === value} onClick={() => onSelect(value)} /></li>)}</ul>
-      : <p className="text-sm text-muted-foreground">Henüz seçenek eklenmedi.</p>}
-  </FilterBlock>;
+function CompactList({ items, renderItem, limit = 6 }: { items: any[]; renderItem: (item: any, idx: number) => React.ReactNode; limit?: number }) {
+  const [showAll, setShowAll] = useState(false);
+  const visible = showAll ? items : items.slice(0, limit);
+  return (
+    <div className="space-y-2.5 pt-1">
+      <ul className="space-y-2.5">
+        {visible.map((item, idx) => renderItem(item, idx))}
+      </ul>
+      {items.length > limit && (
+        <button
+          type="button"
+          onClick={() => setShowAll(!showAll)}
+          className="text-xs font-medium text-primary hover:underline pt-1 block"
+        >
+          {showAll ? "Daha az göster" : `+ ${items.length - limit} daha fazla göster`}
+        </button>
+      )}
+    </div>
+  );
 }
 
 function RadioFacet({ label, count, selected, onClick, disabled = false }: { label: string; count: number; selected: boolean; onClick: () => void; disabled?: boolean }) {
-  return <button type="button" role="radio" aria-checked={selected} disabled={disabled} onClick={onClick} className="group flex w-full items-center gap-3 text-[15px] disabled:cursor-not-allowed disabled:opacity-40">
+  return <button type="button" role="radio" aria-checked={selected} disabled={disabled} onClick={onClick} className="group flex w-full items-center gap-3 text-[15px] disabled:cursor-not-allowed disabled:opacity-40 py-1">
     <span className={cn("grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full border", selected ? "border-foreground" : "border-border")}>{selected && <span className="h-2 w-2 rounded-full bg-foreground" />}</span>
     <span className={cn("min-w-0 flex-1 text-left group-hover:text-foreground", selected ? "text-foreground" : "text-muted-foreground")}>{label}</span>
     <span className="shrink-0 text-xs text-muted-foreground">({String(count).padStart(2, "0")})</span>
@@ -446,7 +622,7 @@ function AvailabilityRow({ label, value, selected, count, onSelect }: { label: s
 }
 
 function TagButton({ label, count, selected, onClick }: { label: string; count: number; selected: boolean; onClick: () => void }) {
-  return <button type="button" aria-pressed={selected} disabled={count === 0 && !selected} onClick={onClick} className={cn("border px-4 py-2 text-sm transition disabled:cursor-not-allowed disabled:opacity-40", selected ? "border-foreground bg-foreground text-background" : "text-muted-foreground hover:border-foreground hover:text-foreground")}>{label} <span className="ml-1 text-xs opacity-70">({String(count).padStart(2, "0")})</span></button>;
+  return <button type="button" aria-pressed={selected} disabled={count === 0 && !selected} onClick={onClick} className={cn("border px-3 py-1.5 text-xs transition disabled:cursor-not-allowed disabled:opacity-40", selected ? "border-foreground bg-foreground text-background" : "text-muted-foreground hover:border-foreground hover:text-foreground")}>{label} <span className="ml-1 opacity-70">({String(count).padStart(2, "0")})</span></button>;
 }
 
 function PopularProducts({ products, resetKey }: { products: StoreProduct[]; resetKey: string }) {
