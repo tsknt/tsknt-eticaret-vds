@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, CornerDownRight, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, CornerDownRight, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
@@ -136,7 +136,8 @@ function CategoriesPage() {
   const save = useMutation({
     mutationFn: async () => {
       if (!editing) return;
-      const payload = { ...editing.form, slug: editing.form.slug || slugify(editing.form.name) };
+      const normalizedSlug = slugify(editing.form.slug || editing.form.name);
+      const payload = { ...editing.form, slug: normalizedSlug };
       const res = editing.id
         ? await supabase.from("categories").update(payload).eq("id", editing.id)
         : await supabase.from("categories").insert(payload);
@@ -268,11 +269,47 @@ function CategoriesPage() {
             <form id="cat-form" className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
               <div className="space-y-2">
                 <Label htmlFor="cat-name">Kategori Adı</Label>
-                <Input id="cat-name" required value={editing.form.name} onChange={(e) => set({ name: e.target.value, ...(slugTouched ? {} : { slug: slugify(e.target.value) }) })} />
+                <Input
+                  id="cat-name"
+                  required
+                  value={editing.form.name}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    set({
+                      name: val,
+                      ...(!editing.id && !slugTouched ? { slug: slugify(val) } : {}),
+                    });
+                  }}
+                />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="cat-slug">Slug</Label>
-                <Input id="cat-slug" required value={editing.form.slug} onChange={(e) => { setSlugTouched(true); set({ slug: slugify(e.target.value) }); }} />
+                <div className="flex gap-2">
+                  <Input
+                    id="cat-slug"
+                    required
+                    value={editing.form.slug}
+                    onChange={(e) => {
+                      setSlugTouched(true);
+                      set({ slug: e.target.value });
+                    }}
+                    onBlur={() => {
+                      set({ slug: slugify(editing.form.slug) });
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    title="Kategori adından slug oluştur"
+                    onClick={() => {
+                      set({ slug: slugify(editing.form.name) });
+                      setSlugTouched(false);
+                    }}
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                  </Button>
+                </div>
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
