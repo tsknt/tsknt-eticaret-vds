@@ -12,6 +12,9 @@ export type HomepageConfig = {
   shop_banner_title: string;
   shop_banner_subtitle: string;
   shop_banner_image_url: string;
+  company_address: string;
+  map_coordinates: string;
+  map_embed_url: string;
   email_templates?: unknown;
 };
 
@@ -29,6 +32,9 @@ export const DEFAULT_HOMEPAGE: HomepageConfig = {
   shop_banner_title: "Mağaza",
   shop_banner_subtitle: "Mağazamızdaki en yeni trend ürünleri keşfedin.",
   shop_banner_image_url: "https://hongotheme.myshopify.com/cdn/shop/collections/demo-jewellery-img-04.jpg?v=1661409953",
+  company_address: "Maslak Mah. Dereboyu Cad. No: 12/A Sarıyer / İstanbul",
+  map_coordinates: "41.1095, 29.0195",
+  map_embed_url: "",
 };
 
 const record = (value: unknown): Record<string, unknown> =>
@@ -58,6 +64,9 @@ export function normalizeHomepage(raw: unknown): HomepageConfig {
     shop_banner_title: text(r["shop_banner_title"], DEFAULT_HOMEPAGE.shop_banner_title),
     shop_banner_subtitle: text(r["shop_banner_subtitle"], DEFAULT_HOMEPAGE.shop_banner_subtitle),
     shop_banner_image_url: typeof r["shop_banner_image_url"] === "string" ? r["shop_banner_image_url"].trim() : DEFAULT_HOMEPAGE.shop_banner_image_url,
+    company_address: text(r["company_address"], DEFAULT_HOMEPAGE.company_address),
+    map_coordinates: text(r["map_coordinates"], DEFAULT_HOMEPAGE.map_coordinates),
+    map_embed_url: typeof r["map_embed_url"] === "string" ? r["map_embed_url"].trim() : DEFAULT_HOMEPAGE.map_embed_url,
   };
 }
 

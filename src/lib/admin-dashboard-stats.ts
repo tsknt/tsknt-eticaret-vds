@@ -137,23 +137,92 @@ function compare(previous: number, current: number): PeriodComparison {
   return { previous, current, changePercent };
 }
 
-/** Fetches USD/TRY and EUR/TRY from a public exchange-rate API. Falls back to null on failure. */
+const CACHE_KEY = "cached_exchange_rates_v1";
+const CACHE_TTL = 30 * 60 * 1000; // 30 minutes
+
+/** Fetches USD/TRY and EUR/TRY from frankfurter.dev v1 API with open.er-api.com fallback and localStorage caching. */
 export async function fetchExchangeRates(): Promise<ExchangeRate[]> {
+  if (typeof window !== "undefined") {
+    try {
+      const cached = localStorage.getItem(CACHE_KEY);
+      if (cached) {
+        const { timestamp, rates } = JSON.parse(cached);
+        if (rates && Array.isArray(rates) && Date.now() - timestamp < CACHE_TTL) {
+          return rates;
+        }
+      }
+    } catch (e) {
+      console.warn("[ExchangeRates] Cache read warning:", e);
+    }
+  }
+
+  let usd: number | null = null;
+  let eur: number | null = null;
+
   try {
     const [usdRes, eurRes] = await Promise.all([
-      fetch("https://api.frankfurter.app/latest?from=USD&to=TRY"),
-      fetch("https://api.frankfurter.app/latest?from=EUR&to=TRY"),
+      fetch("https://api.frankfurter.dev/v1/latest?base=USD&symbols=TRY", { signal: AbortSignal.timeout(5000) }),
+      fetch("https://api.frankfurter.dev/v1/latest?base=EUR&symbols=TRY", { signal: AbortSignal.timeout(5000) }),
     ]);
-    const usd = usdRes.ok ? ((await usdRes.json()) as { rates: { TRY: number } }).rates.TRY : null;
-    const eur = eurRes.ok ? ((await eurRes.json()) as { rates: { TRY: number } }).rates.TRY : null;
-    return [
-      { code: "USD", label: "Amerikan Doları", rate: usd },
-      { code: "EUR", label: "Euro", rate: eur },
-    ];
-  } catch {
-    return [
-      { code: "USD", label: "Amerikan Doları", rate: null },
-      { code: "EUR", label: "Euro", rate: null },
-    ];
+
+    if (usdRes.ok) {
+      const data = (await usdRes.json()) as { rates?: { TRY?: number } };
+      usd = data.rates?.TRY ?? null;
+    }
+    if (eurRes.ok) {
+      const data = (await eurRes.json()) as { rates?: { TRY?: number } };
+      eur = data.rates?.TRY ?? null;
+    }
+
+    if (usd === null || eur === null) {
+      throw new Error(`Frankfurter v1 API returned incomplete rates: USD=${usd}, EUR=${eur}`);
+    }
+  } catch (primaryError) {
+    console.warn("[ExchangeRates] Frankfurter v1 API failed, attempting fallback to open.er-api.com:", primaryError);
+    try {
+      const [usdFb, eurFb] = await Promise.all([
+        fetch("https://open.er-api.com/v6/latest/USD", { signal: AbortSignal.timeout(5000) }),
+        fetch("https://open.er-api.com/v6/latest/EUR", { signal: AbortSignal.timeout(5000) }),
+      ]);
+
+      if (usdFb.ok) {
+        const data = (await usdFb.json()) as { rates?: { TRY?: number } };
+        usd = data.rates?.TRY ?? null;
+      }
+      if (eurFb.ok) {
+        const data = (await eurFb.json()) as { rates?: { TRY?: number } };
+        eur = data.rates?.TRY ?? null;
+      }
+
+      if (usd === null || eur === null) {
+        throw new Error(`Fallback API failed: USD=${usd}, EUR=${eur}`);
+      }
+    } catch (fallbackError) {
+      console.error("[ExchangeRates] Both primary and fallback currency APIs failed:", fallbackError);
+      if (typeof window !== "undefined") {
+        try {
+          const cached = localStorage.getItem(CACHE_KEY);
+          if (cached) {
+            const { rates } = JSON.parse(cached);
+            if (rates) return rates;
+          }
+        } catch {}
+      }
+    }
   }
+
+  const result: ExchangeRate[] = [
+    { code: "USD", label: "Amerikan Doları", rate: usd },
+    { code: "EUR", label: "Euro", rate: eur },
+  ];
+
+  if (typeof window !== "undefined" && (usd !== null || eur !== null)) {
+    try {
+      localStorage.setItem(CACHE_KEY, JSON.stringify({ timestamp: Date.now(), rates: result }));
+    } catch (e) {
+      console.warn("[ExchangeRates] Cache write warning:", e);
+    }
+  }
+
+  return result;
 }

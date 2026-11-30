@@ -154,7 +154,12 @@ function ExchangeRatesCard({ rates, isLoading }: { rates: ExchangeRate[] | undef
 }
 
 function Dashboard() {
-  const { data, isLoading, error } = useQuery({ queryKey: ["admin-dashboard"], queryFn: fetchDashboard });
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["admin-dashboard"],
+    queryFn: fetchDashboard,
+    staleTime: 1000 * 60 * 30,
+    gcTime: 1000 * 60 * 60,
+  });
 
   const kpis = [
     { label: "30 Günlük Ciro", value: data ? formatTRY(data.revenue30) : "—", icon: Wallet, tone: "bg-accent text-accent-foreground" },
