@@ -89,7 +89,7 @@ export function CartDrawer() {
                   <div className="flex flex-1 flex-col">
                     <p className="text-sm font-semibold">{l.title}</p>
                     <p className="text-xs text-muted-foreground">
-                      {[l.colorName, l.size].filter(Boolean).join(" / ")}
+                      {l.variantLabel ?? [l.colorName, l.size].filter(Boolean).join(" / ")}
                     </p>
                     <p className="mt-1 text-sm font-semibold">{formatTRY(l.price)}</p>
                     <div className="mt-auto flex items-center justify-between">

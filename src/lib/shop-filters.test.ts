@@ -22,15 +22,15 @@ describe("shop filters", () => {
 
   it("variant stock is used for variant products", () => {
     const variantProduct = product({ has_variants: true, stock_quantity: 99, variants: [
-      { id: "v1", color_name: null, color_hex: null, size: "M", stock_quantity: 0, price_override: null },
+      { id: "v1", color_name: null, color_hex: null, size: "M", stock_quantity: 0, price_override: null, attributes: { "Ölçü": "M" }, compare_at_price: null, is_active: true, image_url: null },
     ] });
     expect(isProductInStock(variantProduct)).toBe(false);
   });
 
   it("size only matches a variant that can be bought", () => {
     const variantProduct = product({ variants: [
-      { id: "v1", color_name: null, color_hex: null, size: "M", stock_quantity: 0, price_override: null },
-      { id: "v2", color_name: null, color_hex: null, size: "L", stock_quantity: 2, price_override: null },
+      { id: "v1", color_name: null, color_hex: null, size: "M", stock_quantity: 0, price_override: null, attributes: { "Ölçü": "M" }, compare_at_price: null, is_active: true, image_url: null },
+      { id: "v2", color_name: null, color_hex: null, size: "L", stock_quantity: 2, price_override: null, attributes: { "Ölçü": "L" }, compare_at_price: null, is_active: true, image_url: null },
     ] });
     expect(filterStoreProducts([variantProduct], { size: "M" })).toHaveLength(0);
     expect(filterStoreProducts([variantProduct], { size: "L" })).toHaveLength(1);

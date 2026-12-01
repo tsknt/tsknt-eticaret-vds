@@ -4,6 +4,17 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import type { RootStoreData } from "@/lib/store-head";
 import { isSensitiveSpecKey } from "@/lib/product-meta";
+import {
+  attributesSummary,
+  buildAttributeGroups,
+  colorFromAttributes,
+  decodeVariantMeta,
+  isColorKey,
+  isEncodedVariantMeta,
+  legacyAttributes,
+  type AttributeGroup,
+  type VariantAttributes,
+} from "@/lib/variant-attributes";
 
 export type StoreVariant = {
   id: string;
@@ -12,6 +23,11 @@ export type StoreVariant = {
   size: string | null;
   stock_quantity: number;
   price_override: number | null;
+  sku?: string | null;
+  attributes: VariantAttributes;
+  compare_at_price: number | null;
+  is_active: boolean;
+  image_url: string | null;
 };
 export type StoreProduct = {
   id: string;
@@ -149,12 +165,21 @@ export async function getCartGifts(
 }
 
 const PRODUCT_SELECT =
-  "id,title,slug,description,base_price,compare_at_price,sku,is_featured,created_at,category_id,has_variants,stock_quantity,option_label,specifications,brand,gender,metal,tags,product_images(image_url,sort_order),product_variants(id,color_name,color_hex,size,stock_quantity,price_override)";
+  "id,title,slug,description,base_price,compare_at_price,sku,is_featured,created_at,category_id,has_variants,stock_quantity,option_label,specifications,brand,gender,metal,tags,product_images(image_url,sort_order),product_variants(id,color_name,color_hex,size,stock_quantity,price_override,sku)";
 
+type RawVariant = {
+  id: string;
+  color_name: string | null;
+  color_hex: string | null;
+  size: string | null;
+  stock_quantity: number;
+  price_override: number | null;
+  sku?: string | null;
+};
 type RawProduct = Omit<StoreProduct, "images" | "variants" | "specifications"> & {
   specifications: unknown;
   product_images: { image_url: string; sort_order: number }[];
-  product_variants: StoreVariant[];
+  product_variants: RawVariant[];
 };
 function toProduct(p: RawProduct): StoreProduct {
   const { product_images, product_variants, ...rest } = p;
@@ -168,10 +193,28 @@ function toProduct(p: RawProduct): StoreProduct {
         )
       : [],
     images: [...product_images].sort((a, b) => a.sort_order - b.sort_order).map((i) => i.image_url),
-    variants: product_variants.map((v) => ({
-      ...v,
-      price_override: v.price_override != null ? Number(v.price_override) : null,
-    })),
+    variants: product_variants.map((v) => {
+      const meta = decodeVariantMeta(v.color_hex);
+      const attributes =
+        meta?.attributes ?? legacyAttributes(v.color_name, v.size, rest.option_label || "Seçenek");
+      const plainHex =
+        !isEncodedVariantMeta(v.color_hex) && v.color_hex && /^#[0-9a-f]{3,8}$/i.test(v.color_hex)
+          ? v.color_hex
+          : null;
+      return {
+        id: v.id,
+        color_name: v.color_name,
+        color_hex: meta?.color_hex ?? plainHex,
+        size: v.size,
+        stock_quantity: v.stock_quantity,
+        price_override: v.price_override != null ? Number(v.price_override) : null,
+        sku: v.sku ?? null,
+        attributes,
+        compare_at_price: meta?.compare_at_price ?? null,
+        is_active: meta?.is_active ?? true,
+        image_url: meta?.image_url ?? null,
+      };
+    }).filter((v) => v.is_active),
   };
 }
 
@@ -276,14 +319,47 @@ export const productQuery = (slug: string) =>
 /** Unique colours of a product, in variant order. */
 export function uniqueColors(p: StoreProduct) {
   const seen = new Map<string, string>();
-  p.variants.forEach(
-    (v) =>
-      v.color_name && !seen.has(v.color_name) && seen.set(v.color_name, v.color_hex || "#000000"),
-  );
+  p.variants.forEach((v) => {
+    const name = colorFromAttributes(v.attributes) ?? v.color_name;
+    if (name && !seen.has(name)) seen.set(name, v.color_hex || "#cccccc");
+  });
   return [...seen].map(([name, hex]) => ({ name, hex }));
 }
 export function uniqueSizes(p: StoreProduct) {
-  return [...new Set(p.variants.map((v) => v.size).filter((s): s is string => !!s))];
+  return [
+    ...new Set(
+      p.variants
+        .flatMap((v) => {
+          const nonColor = Object.entries(v.attributes)
+            .filter(([key]) => !isColorKey(key))
+            .map(([, value]) => value.trim())
+            .filter(Boolean);
+          if (nonColor.length) return nonColor;
+          return v.size ? [v.size] : [];
+        })
+        .filter((value): value is string => !!value),
+    ),
+  ];
+}
+/** Ordered attribute groups ("Ölçü", "Renk", "Malzeme"…) derived from variant combinations. */
+export function variantGroups(p: StoreProduct): AttributeGroup[] {
+  return buildAttributeGroups(p.variants.map((v) => v.attributes));
+}
+export type VariantPriceRange = { min: number; max: number };
+/** Lowest/highest active combination price, for "₺X'den başlayan fiyatlarla" cards. */
+export function productPriceRange(p: StoreProduct): VariantPriceRange | null {
+  if (!p.has_variants || !p.variants.length) return null;
+  const prices = p.variants
+    .filter((v) => v.is_active)
+    .map((v) => v.price_override ?? p.base_price)
+    .filter((price) => Number.isFinite(price) && price >= 0);
+  if (!prices.length) return null;
+  return { min: Math.min(...prices), max: Math.max(...prices) };
+}
+export function variantLabel(v: StoreVariant): string {
+  const summary = attributesSummary(v.attributes);
+  if (summary) return summary;
+  return [v.color_name, v.size].filter(Boolean).join(" / ");
 }
 export const totalStock = (p: StoreProduct) =>
   p.has_variants ? p.variants.reduce((s, v) => s + v.stock_quantity, 0) : p.stock_quantity;

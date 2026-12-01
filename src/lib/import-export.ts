@@ -15,6 +15,10 @@ export const IMPORT_FIELDS = [
   { key: "color", label: "Renk", required: false },
   { key: "option", label: "Seçenek", required: false },
   { key: "variant_price", label: "Varyant Fiyatı", required: false },
+  { key: "variant_compare_at_price", label: "Varyant Liste Fiyatı", required: false },
+  { key: "variant_attributes", label: "Varyant Özellikleri (Ölçü=..;Renk=..)", required: false },
+  { key: "variant_active", label: "Varyant Aktif", required: false },
+  { key: "variant_image", label: "Varyant Görseli", required: false },
   { key: "image", label: "Ana görsel", required: false },
   { key: "description", label: "Açıklama", required: false },
   { key: "active", label: "Aktif", required: false },
@@ -46,6 +50,10 @@ const ALIASES: Record<ImportField, string[]> = {
   color: ["color", "renk", "renkadi"],
   option: ["option", "size", "secenek", "beden", "boyut", "ebat"],
   variant_price: ["variantprice", "varyantfiyati"],
+  variant_compare_at_price: ["variantcompareatprice", "varyantlistefiyati", "varyanteskifiyat", "varyantmarketfiyati"],
+  variant_attributes: ["variantattributes", "varyantozellikleri", "varyantozellik", "ozellikler", "attributes"],
+  variant_active: ["variantactive", "varyantaktif", "varyantdurum", "varyantisactive"],
+  variant_image: ["variantimage", "variantimageurl", "varyantgorsel", "varyantresim", "varyantfoto"],
   image: ["image", "image1", "imageurl", "resim", "resim1", "gorsel", "gorsel1", "picture", "picture1", "foto", "img", "image0"],
   description: ["description", "aciklama", "detail", "detay", "details", "urunaciklama"],
   active: ["active", "aktif", "durum", "status", "isactive"],
@@ -234,6 +242,7 @@ export type ImportRow = {
   record: number; sku: string; title: string; rawPrice: number; price: number; stock: number;
   category: string; categoryPath: string[]; image: string; images: string[]; description: string;
   compareAtPrice: number | null; variantSku: string; color: string; option: string; variantPrice: number | null;
+  variantCompareAtPrice: number | null; variantAttributes: Record<string, string>; variantActive: boolean; variantImage: string;
   active: boolean; brand: string; vatRate: number; unit: string; desi: number; shortDescription: string;
   seoTitle: string; seoDescription: string; tags: string[]; minOrderQty: number; barcode: string;
   errors: string[];
@@ -251,6 +260,26 @@ export function buildRows(grid: string[][], mapping: Mapping, marginPct: number,
     const rawStock = get(cells, "stock") ? parseNumber(get(cells, "stock")) : 0;
     const compareAtPrice = get(cells, "compare_at_price") ? parseNumber(get(cells, "compare_at_price")) : null;
     const variantPrice = get(cells, "variant_price") ? parseNumber(get(cells, "variant_price")) : null;
+    const variantCompareAtPrice = get(cells, "variant_compare_at_price") ? parseNumber(get(cells, "variant_compare_at_price")) : null;
+    const variantAttributes: Record<string, string> = {};
+    const attrText = get(cells, "variant_attributes");
+    if (attrText) {
+      for (const part of attrText.split(/[;|]+/)) {
+        const eq = part.indexOf("=");
+        if (eq <= 0) continue;
+        const key = part.slice(0, eq).trim();
+        const value = part.slice(eq + 1).trim();
+        if (key && value) variantAttributes[key] = value;
+      }
+    }
+    if (!Object.keys(variantAttributes).length) {
+      const color = get(cells, "color"), optionValue = get(cells, "option");
+      if (color) variantAttributes["Renk"] = color;
+      if (optionValue) variantAttributes["Seçenek"] = optionValue;
+    }
+    const variantActiveRaw = get(cells, "variant_active").toLowerCase();
+    const variantActive = variantActiveRaw === "" || ["evet", "1", "true", "yes", "aktif"].includes(variantActiveRaw);
+    const variantImage = get(cells, "variant_image");
     const vatRate = get(cells, "vat_rate") ? parseNumber(get(cells, "vat_rate")) ?? 0 : (vatPct || 0);
     const desi = get(cells, "desi") ? parseNumber(get(cells, "desi")) ?? 0 : 0;
     const minOrderQty = get(cells, "min_order_qty") ? parseNumber(get(cells, "min_order_qty")) ?? 1 : 1;
@@ -275,6 +304,10 @@ export function buildRows(grid: string[][], mapping: Mapping, marginPct: number,
       color: get(cells, "color"),
       option: get(cells, "option"),
       variantPrice,
+      variantCompareAtPrice,
+      variantAttributes,
+      variantActive,
+      variantImage,
       active,
       brand: get(cells, "brand"),
       vatRate,

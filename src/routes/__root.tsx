@@ -19,6 +19,7 @@ import { CartProvider } from "@/lib/cart";
 import { settingsQuery, type PublicStoreSettings } from "@/lib/store-data";
 import { getStorefrontSettings } from "@/lib/store-settings.functions";
 import { normalizeStoreName, safeFaviconUrl, type RootStoreData } from "@/lib/store-head";
+import { normalizeHomepage } from "@/lib/homepage";
 
 function NotFoundComponent() {
   return (
@@ -81,8 +82,6 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
 }
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  // Store settings are loaded on the server so the first HTML already has the real
-  // store name, logo and footer copy - no "Mağazam" placeholder flash on hydration.
   loader: async ({ context }): Promise<RootStoreData> => {
     let settings: PublicStoreSettings | null = null;
     try {
@@ -91,28 +90,33 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       console.error("[store] SSR settings bootstrap failed:", error);
     }
     context.queryClient.setQueryData(settingsQuery.queryKey, settings);
+    const hp = normalizeHomepage(settings?.homepage_config);
     return {
       storeName: normalizeStoreName(settings?.store_name),
       faviconUrl: safeFaviconUrl(settings?.favicon_url),
       settings,
+      homepage: hp,
     };
   },
   head: ({ loaderData }) => {
     const storeName = normalizeStoreName(loaderData?.storeName);
-    const description = `${storeName} online alışveriş ve yönetim paneli.`;
+    const hp = loaderData?.homepage ?? normalizeHomepage(loaderData?.settings?.homepage_config);
+    const titleTemplate = hp.seo_title_template || "{page_title} | {store_name}";
+    const fullTitle = titleTemplate
+      .replace("{page_title}", hp.store_tagline || storeName)
+      .replace("{store_name}", storeName)
+      .replace("{store_tagline}", hp.store_tagline || "");
+    const description = hp.seo_meta_description || `${storeName} — Mağazamızdaki en yeni ürünleri keşfedin.`;
     return {
-      // Each content route must still set its own head(). Never add og:image or
-      // twitter:image here: every page without its own would inherit the root's preview image.
       meta: [
         { charSet: "utf-8" },
         { name: "viewport", content: "width=device-width, initial-scale=1" },
-        { title: storeName },
+        { title: fullTitle },
         { name: "description", content: description },
-        { property: "og:title", content: storeName },
+        { property: "og:title", content: fullTitle },
         { property: "og:description", content: description },
         { property: "og:type", content: "website" },
         { name: "twitter:card", content: "summary_large_image" },
-        { name: "twitter:site", content: "@Lovable" },
       ],
       links: [
         {
@@ -166,7 +170,6 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <CartProvider>
         <Outlet />
       </CartProvider>

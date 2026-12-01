@@ -38,16 +38,16 @@ export const Route = createFileRoute("/")({
     const s = storeNameFromMatches(matches);
     return {
     meta: [
-      { title: `${s} — Yeni Sezon Moda & Giyim` },
+      { title: `${s} — Kurumsal Tedarik ve B2B Çözümleri` },
       {
         name: "description",
         content:
-          "Hongo Fashion görünümünde kadın, erkek ve aksesuar koleksiyonları. Yeni sezon ürünleri ve güvenli alışveriş.",
+          "Meta Tedarik — Kurumsal tedarik, ofis, kırtasiye, teknoloji ve endüstriyel ürün çözümleri.",
       },
-      { property: "og:title", content: `${s} — Yeni Sezon Moda & Giyim` },
+      { property: "og:title", content: `${s} — Kurumsal Tedarik ve B2B Çözümleri` },
       {
         property: "og:description",
-        content: "Yeni sezon koleksiyonlarını ve öne çıkan ürünleri keşfedin.",
+        content: "Kurumsal tedarik, ofis, kırtasiye, teknoloji ve endüstriyel ürün çözümleri.",
       },
       { property: "og:type", content: "website" },
       { property: "og:image", content: HERO_OG },

@@ -16,6 +16,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CRITICAL_STOCK, discountPercent } from "@/lib/catalog";
+import { decodeVariantMeta } from "@/lib/variant-attributes";
 import { formatTRY } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -40,7 +41,7 @@ type ProductRow = {
   specifications: unknown;
   categories: { name: string | null } | null;
   product_images: { image_url: string; sort_order: number }[] | null;
-  product_variants: { stock_quantity: number; color_name: string | null; size: string | null }[] | null;
+  product_variants: { stock_quantity: number; color_name: string | null; color_hex: string | null; size: string | null }[] | null;
 };
 
 async function fetchProducts() {
@@ -48,7 +49,7 @@ async function fetchProducts() {
     supabase
       .from("products")
       .select(
-        "id,title,slug,description,sku,base_price,compare_at_price,is_active,is_featured,category_id,has_variants,stock_quantity,created_at,specifications,categories(name),product_images(image_url,sort_order),product_variants(stock_quantity,color_name,size)",
+        "id,title,slug,description,sku,base_price,compare_at_price,is_active,is_featured,category_id,has_variants,stock_quantity,created_at,specifications,categories(name),product_images(image_url,sort_order),product_variants(stock_quantity,color_name,color_hex,size)",
       )
       .order("created_at", { ascending: false }),
     supabase.from("categories").select("id,name,parent_id").order("sort_order"),
@@ -71,8 +72,11 @@ async function fetchProducts() {
       const imgs = [...(p.product_images ?? [])].sort((a, b) => a.sort_order - b.sort_order);
       const variants = p.product_variants ?? [];
       const stocks = p.has_variants ? variants.map((v) => v.stock_quantity) : [p.stock_quantity];
-      const colors = [...new Set(variants.map((v) => v.color_name).filter(Boolean))];
-      const sizes = [...new Set(variants.map((v) => v.size).filter(Boolean))];
+      const labels = [...new Set(variants.map((v) => {
+        const meta = decodeVariantMeta(v.color_hex);
+        if (meta) return Object.values(meta.attributes).join(" / ");
+        return [v.color_name, v.size].filter(Boolean).join(" / ");
+      }).filter(Boolean))];
       return {
         ...p,
         thumb: imgs[0]?.image_url ?? null,
@@ -80,7 +84,7 @@ async function fetchProducts() {
         variantCount: p.has_variants ? stocks.length : 0,
         hasCritical: stocks.some((n) => n <= CRITICAL_STOCK),
         categoryPath: breadcrumb(p.category_id),
-        variantLabels: [colors.join(", "), sizes.join(", ")].filter(Boolean).join(" / "),
+        variantLabels: labels.slice(0, 3).join(", ") + (labels.length > 3 ? ` +${labels.length - 3}` : ""),
       };
     }),
   };

@@ -15,6 +15,11 @@ export type HomepageConfig = {
   company_address: string;
   map_coordinates: string;
   map_embed_url: string;
+  store_tagline: string;
+  seo_title_template: string;
+  seo_meta_description: string;
+  blog_section_title: string;
+  catalog_label: string;
   email_templates?: unknown;
 };
 
@@ -22,7 +27,7 @@ export const DEFAULT_HOMEPAGE: HomepageConfig = {
   featuredTitle: "Öne Çıkan Ürünler",
   featuredSubtitle: "En popüler trendleri takip edin",
   featuredProductCount: 10,
-  blogTitle: "Moda Blogu",
+  blogTitle: "Blog & Haberler",
   blogSubtitle: "En yeni ve ilham veren yazılar",
   newsletterTitle: "%30 indirim için abone olun!",
   instagramHandle: "Mağazam",
@@ -30,11 +35,16 @@ export const DEFAULT_HOMEPAGE: HomepageConfig = {
   header_logo_height: 40,
   footer_logo_height: 48,
   shop_banner_title: "Mağaza",
-  shop_banner_subtitle: "Mağazamızdaki en yeni trend ürünleri keşfedin.",
-  shop_banner_image_url: "https://hongotheme.myshopify.com/cdn/shop/collections/demo-jewellery-img-04.jpg?v=1661409953",
-  company_address: "Maslak Mah. Dereboyu Cad. No: 12/A Sarıyer / İstanbul",
-  map_coordinates: "41.1095, 29.0195",
+  shop_banner_subtitle: "Mağazamızdaki en yeni ürünleri ve çözümleri keşfedin.",
+  shop_banner_image_url: "",
+  company_address: "",
+  map_coordinates: "",
   map_embed_url: "",
+  store_tagline: "Kaliteli Ürünler ve Güvenilir Hizmet",
+  seo_title_template: "{page_title} | {store_name}",
+  seo_meta_description: "Mağazamızdaki en yeni ürünleri ve çözümleri keşfedin.",
+  blog_section_title: "Blog & Haberler",
+  catalog_label: "Ürünler",
 };
 
 const record = (value: unknown): Record<string, unknown> =>
@@ -67,6 +77,11 @@ export function normalizeHomepage(raw: unknown): HomepageConfig {
     company_address: text(r["company_address"], DEFAULT_HOMEPAGE.company_address),
     map_coordinates: text(r["map_coordinates"], DEFAULT_HOMEPAGE.map_coordinates),
     map_embed_url: typeof r["map_embed_url"] === "string" ? r["map_embed_url"].trim() : DEFAULT_HOMEPAGE.map_embed_url,
+    store_tagline: text(r["store_tagline"], DEFAULT_HOMEPAGE.store_tagline),
+    seo_title_template: text(r["seo_title_template"], DEFAULT_HOMEPAGE.seo_title_template),
+    seo_meta_description: text(r["seo_meta_description"], DEFAULT_HOMEPAGE.seo_meta_description),
+    blog_section_title: text(r["blog_section_title"], DEFAULT_HOMEPAGE.blog_section_title),
+    catalog_label: text(r["catalog_label"], DEFAULT_HOMEPAGE.catalog_label),
   };
 }
 

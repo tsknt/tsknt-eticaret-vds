@@ -329,8 +329,8 @@ function ShopPage() {
   const [cols, setCols] = useState(3);
   const [open, setOpen] = useState(false);
   const inCat = (p: StoreProduct) => !catIds || (!!p.category_id && catIds.has(p.category_id));
-  const countColor = (n: string) => pool.filter((p) => p.variants.some((v) => v.color_name === n)).length;
-  const countSize = (n: string) => pool.filter((p) => p.variants.some((v) => v.size === n)).length;
+  const countColor = (n: string) => pool.filter((p) => p.variants.some((v) => v.attributes["Renk"] === n || v.color_name === n)).length;
+  const countSize = (n: string) => pool.filter((p) => p.variants.some((v) => Object.values(v.attributes).includes(n) || v.size === n)).length;
   const inStockCount = pool.filter((p) => isProductInStock(p)).length;
   const outOfStockCount = pool.filter((p) => !isProductInStock(p)).length;
   const countTag = (tag: ProductTagFilter) => pool.filter((p) => matchesProductTag(p, tag)).length;

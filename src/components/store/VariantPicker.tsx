@@ -4,9 +4,10 @@ import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { useCart } from "@/lib/cart";
 import { trackAddToCart } from "@/lib/analytics";
-import { uniqueColors, uniqueSizes, type StoreProduct } from "@/lib/store-data";
+import { productPriceRange, variantGroups, variantLabel, type StoreProduct } from "@/lib/store-data";
 import { formatTRY } from "@/lib/format";
 import { discountPercent } from "@/lib/catalog";
+import { attributeSignature, matchesAttributes, type VariantAttributes } from "@/lib/variant-attributes";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -23,24 +24,47 @@ export function PriceTag({ price, compareAt, className }: { price: number; compa
 export function VariantPicker({ product, onAdded, detailed = false }: { product: StoreProduct; onAdded?: () => void; detailed?: boolean }) {
   const { add, favorites, toggleFavorite } = useCart();
   const navigate = useNavigate();
-  const colors = uniqueColors(product);
-  const sizes = uniqueSizes(product);
-  const [color, setColor] = useState<string | null>(colors[0]?.name ?? null);
-  const [size, setSize] = useState<string | null>(null);
+  const single = !product.has_variants;
+  const groups = useMemo(() => (single ? [] : variantGroups(product)), [product, single]);
+  const range = useMemo(() => productPriceRange(product), [product]);
+  const [selected, setSelected] = useState<VariantAttributes>(() => {
+    const initial: VariantAttributes = {};
+    for (const group of groups) {
+      if (group.values.length === 1) initial[group.key] = group.values[0]!;
+    }
+    return initial;
+  });
   const [qty, setQty] = useState(1);
 
-  const stockOf = (c: string | null, s: string | null) =>
-    product.variants.find((v) => (v.color_name ?? null) === c && (v.size ?? null) === s)?.stock_quantity ?? 0;
+  const allSelected = groups.every((group) => Boolean(selected[group.key]));
 
   const variant = useMemo(() => {
-    if (sizes.length && !size) return null;
-    return product.variants.find((v) => (v.color_name ?? null) === (colors.length ? color : null) && (v.size ?? null) === (sizes.length ? size : null)) ?? null;
-  }, [product, color, size, colors.length, sizes.length]);
+    if (single) return null;
+    if (!groups.length) return product.variants[0] ?? null;
+    if (!allSelected) return null;
+    return product.variants.find((item) => matchesAttributes(item.attributes, selected)) ?? null;
+  }, [single, groups.length, product.variants, allSelected, selected]);
 
-  const single = !product.has_variants;
-  const price = single ? product.base_price : variant?.price_override ?? product.base_price;
+  const price = single
+    ? product.base_price
+    : variant
+      ? variant.price_override ?? product.base_price
+      : range?.min ?? product.base_price;
+  const compareAt = single ? product.compare_at_price : variant ? variant.compare_at_price ?? product.compare_at_price : product.compare_at_price;
   const stock = single ? product.stock_quantity : variant?.stock_quantity ?? 0;
+  const known = single || Boolean(variant);
+  const purchasable = single ? stock > 0 : Boolean(variant?.is_active) && stock > 0;
+  const resolved = single || groups.length === 0 || allSelected;
+  const disabled = resolved && !purchasable;
   const label = product.option_label || "Seçenek";
+
+  function valueState(groupKey: string, value: string): "ok" | "out" | "missing" {
+    const probe = { ...selected, [groupKey]: value };
+    const matches = product.variants.filter((item) => matchesAttributes(item.attributes, probe));
+    if (!matches.length) return "missing";
+    if (!matches.some((item) => item.is_active && item.stock_quantity > 0)) return "out";
+    return "ok";
+  }
 
   function addToCart(): boolean {
     const analyticsProduct = { id: product.sku?.trim() || product.slug, name: product.title, price, currency: "TRY" };
@@ -52,53 +76,65 @@ export function VariantPicker({ product, onAdded, detailed = false }: { product:
       onAdded?.();
       return true;
     }
-    if (!variant) { toast.error(`Lütfen ${label.toLocaleLowerCase("tr")} seçin`); return false; }
-    if (stock < 1) { toast.error("Bu seçenek tükendi"); return false; }
+    if (!variant) {
+      const missing = groups.find((group) => !selected[group.key]);
+      toast.error(missing ? `Lütfen ${missing.key.toLocaleLowerCase("tr")} seçin` : `Lütfen ${label.toLocaleLowerCase("tr")} seçin`);
+      return false;
+    }
+    if (!variant.is_active) { toast.error("Bu kombinasyon satışta değil"); return false; }
+    if (stock < 1) { toast.error("Bu kombinasyon stokta yok"); return false; }
     add({
-      variantId: variant.id, productId: product.id, slug: product.slug, title: product.title, image: product.images[0] ?? null,
-      colorName: variant.color_name, size: variant.size, price, quantity: qty, maxStock: stock, categoryId: product.category_id,
+      variantId: variant.id, productId: product.id, slug: product.slug, title: product.title,
+      image: variant.image_url ?? product.images[0] ?? null,
+      colorName: variant.color_name, size: variant.size,
+      variantLabel: variantLabel(variant), attributes: variant.attributes,
+      price, quantity: qty, maxStock: stock, categoryId: product.category_id,
     });
-    trackAddToCart({ ...analyticsProduct, id: `${analyticsProduct.id}_${variant.size ?? variant.color_name ?? "varyant"}` }, qty);
+    trackAddToCart({ ...analyticsProduct, id: `${analyticsProduct.id}_${attributeSignature(variant.attributes)}` }, qty);
     onAdded?.();
     return true;
   }
   const fav = favorites.includes(product.id);
-  const known = single || !!variant;
 
   return (
     <div className="space-y-6">
-      <PriceTag price={price} compareAt={product.compare_at_price} className="text-2xl" />
-      {!single && colors.length > 0 && (
-        <div>
-          <p className="mb-3 text-sm"><span className="font-semibold">Renk / Tip:</span> {color}</p>
+      <PriceTag price={price} compareAt={compareAt} className="text-2xl" />
+      {!single && groups.map((group) => (
+        <div key={group.key}>
+          <p className="mb-3 text-sm">
+            <span className="font-semibold">{group.key}:</span> {selected[group.key] ?? "Seçiniz"}
+          </p>
           <div className="flex flex-wrap gap-2">
-            {colors.map((c) => (
-              <button key={c.name} type="button" aria-label={c.name} title={c.name} onClick={() => { setColor(c.name); setQty(1); }}
-                className={cn("h-9 w-9 rounded-full border-2 p-0.5 transition", color === c.name ? "border-foreground" : "border-transparent hover:border-border")}>
-                <span className="block h-full w-full rounded-full border border-border" style={{ backgroundColor: c.hex }} />
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-      {!single && sizes.length > 0 && (
-        <div>
-          <p className="mb-3 text-sm"><span className="font-semibold">{label === "Beden" ? "Model / Ölçü" : label}:</span> {size ?? "Seçiniz"}</p>
-          <div className="flex flex-wrap gap-2">
-            {sizes.map((s) => {
-              const out = stockOf(colors.length ? color : null, s) < 1;
+            {group.values.map((value) => {
+              const state = valueState(group.key, value);
+              const active = selected[group.key] === value;
               return (
-                <button key={s} type="button" disabled={out} onClick={() => { setSize(s); setQty(1); }}
-                  className={cn("min-w-12 border px-3 py-2.5 text-sm font-medium transition",
-                    size === s ? "border-foreground bg-foreground text-background" : "hover:border-foreground",
-                    out && "cursor-not-allowed text-muted-foreground line-through opacity-50 hover:border-border")}>
-                  {s}
+                <button
+                  key={value}
+                  type="button"
+                  disabled={state === "missing"}
+                  onClick={() => { setSelected((current) => ({ ...current, [group.key]: value })); setQty(1); }}
+                  className={cn(
+                    "min-w-12 border px-3 py-2.5 text-sm font-medium transition",
+                    active ? "border-foreground bg-foreground text-background" : "hover:border-foreground",
+                    state === "missing" && "cursor-not-allowed text-muted-foreground opacity-40 line-through hover:border-border",
+                    state === "out" && !active && "text-muted-foreground line-through opacity-60 hover:border-border",
+                  )}
+                >
+                  {value}
                 </button>
               );
             })}
           </div>
         </div>
+      ))}
+
+      {!single && (variant?.sku || product.sku) && (
+        <p className="text-xs uppercase tracking-wide text-muted-foreground">
+          Ürün Kodu: <span className="font-medium text-foreground">{variant?.sku ?? product.sku}</span>
+        </p>
       )}
+
       {detailed && known && stock > 0 && stock <= 20 ? (
         <div>
           <p className="text-sm">Acele edin! Stokta yalnızca <span className="font-semibold">{stock} ürün</span> kaldı.</p>
@@ -106,7 +142,15 @@ export function VariantPicker({ product, onAdded, detailed = false }: { product:
         </div>
       ) : (
         <p className="text-sm">
-          {known ? (stock > 0 ? (stock <= 5 ? <span className="font-medium text-sale">Son {stock} ürün!</span> : <span className="text-success">Stokta var</span>) : <span className="text-sale">Tükendi</span>) : <span className="text-muted-foreground">Stok durumunu görmek için seçim yapın</span>}
+          {!resolved ? (
+            <span className="text-muted-foreground">Stok durumunu görmek için seçim yapın</span>
+          ) : variant && !variant.is_active ? (
+            <span className="text-sale">Stokta Yok</span>
+          ) : stock > 0 ? (
+            stock <= 5 ? <span className="font-medium text-sale">Son {stock} ürün!</span> : <span className="text-success">Stokta var</span>
+          ) : (
+            <span className="text-sale">Tükendi</span>
+          )}
         </p>
       )}
       <div>
@@ -117,9 +161,9 @@ export function VariantPicker({ product, onAdded, detailed = false }: { product:
             <span className="w-8 text-center">{qty}</span>
             <button type="button" aria-label="Artır" className="px-3.5 py-3" onClick={() => setQty((q) => Math.min(Math.max(stock, 1), q + 1))}><Plus className="h-4 w-4" /></button>
           </div>
-          <Button type="button" variant={detailed ? "outline" : "default"} onClick={addToCart} disabled={known && stock < 1}
+          <Button type="button" variant={detailed ? "outline" : "default"} onClick={addToCart} disabled={disabled}
             className={cn("h-auto flex-1 rounded-none text-sm font-semibold", detailed ? "border-foreground" : "uppercase tracking-wider")}>
-            {detailed && <ShoppingBag className="h-4 w-4" />} Sepete Ekle
+            {detailed && <ShoppingBag className="h-4 w-4" />} {disabled ? "Stokta Yok" : "Sepete Ekle"}
           </Button>
           {detailed && (
             <button type="button" aria-label="Favorilere ekle" onClick={() => toggleFavorite(product.id)} className="grid w-12 place-items-center border hover:border-foreground">
@@ -128,8 +172,8 @@ export function VariantPicker({ product, onAdded, detailed = false }: { product:
           )}
         </div>
         {detailed && (
-          <Button type="button" disabled={known && stock < 1} onClick={() => { if (addToCart()) navigate({ to: "/checkout", search: {} }); }}
-            className="mt-3 h-12 w-full rounded-none text-sm font-semibold">Hemen Satın Al</Button>
+          <Button type="button" disabled={disabled} onClick={() => { if (addToCart()) navigate({ to: "/checkout", search: {} }); }}
+            className="mt-3 h-12 w-full rounded-none text-sm font-semibold">{disabled ? "Stokta Yok" : "Hemen Satın Al"}</Button>
         )}
       </div>
     </div>

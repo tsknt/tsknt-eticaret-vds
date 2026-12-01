@@ -23,6 +23,7 @@ import {
   type Ending, type ImportRow, type Mapping, type XmlNode, type XmlPathStat,
 } from "@/lib/import-export";
 import { DEFAULT_PRODUCT_META, isPriceLocked, mergeProductSpecifications } from "@/lib/product-meta";
+import { attributesToLegacy, attributeSignature, decodeVariantMeta, encodeVariantMeta, legacyAttributes } from "@/lib/variant-attributes";
 
 export const Route = createFileRoute("/admin/import-export")({ component: ImportExportPage });
 
@@ -276,7 +277,7 @@ function ImportTab() {
   }
 
   function downloadTemplate(type: "csv" | "xlsx") {
-    const header = ["SKU", "Ürün Adı", "Kategori", "Fiyat", "Liste Fiyatı", "Stok", "Varyant SKU", "Renk", "Seçenek", "Varyant Fiyatı", "Görseller", "Açıklama", "Aktif", "Marka", "KDV Oranı", "Birim", "Desi", "Kısa Açıklama", "SEO Meta Başlık", "SEO Meta Açıklama", "Etiketler", "Min. Sipariş Adedi", "GTIN / Barkod"];
+    const header = ["SKU", "Ürün Adı", "Kategori", "Fiyat", "Liste Fiyatı", "Stok", "Varyant SKU", "Renk", "Seçenek", "Varyant Fiyatı", "Varyant Liste Fiyatı", "Varyant Özellikleri", "Varyant Aktif", "Varyant Görseli", "Görseller", "Açıklama", "Aktif", "Marka", "KDV Oranı", "Birim", "Desi", "Kısa Açıklama", "SEO Meta Başlık", "SEO Meta Açıklama", "Etiketler", "Min. Sipariş Adedi", "GTIN / Barkod"];
     const sampleRow = [
       "URUN-001",
       "Örnek Akıllı Saat",
@@ -288,6 +289,10 @@ function ImportTab() {
       "Siyah",
       "Standart",
       1499.90,
+      1799.90,
+      "Renk=Siyah;Ölçü=Standart;Malzeme=Silikon",
+      "Evet",
+      "",
       "https://images.unsplash.com/photo-1523275335684-37898b6baf30|https://images.unsplash.com/photo-1505740420928-5e560c06d30e",
       "Yüksek kaliteli akıllı saat, uzun pil ömrü.",
       "Evet",
@@ -338,6 +343,14 @@ function ImportTab() {
       const unique = (base: string, set: Set<string>) => { let s = base || "urun", i = 2; while (set.has(s)) s = `${base}-${i++}`; set.add(s); return s; };
 
       const list = [...new Map(valid.map((r) => [r.sku.toLowerCase(), r])).values()];
+      const variantsBySku = new Map<string, ImportRow[]>();
+      for (const r of valid) {
+        const key = r.sku.toLowerCase();
+        if (!r.variantSku && !Object.keys(r.variantAttributes).length && r.variantPrice == null) continue;
+        const group = variantsBySku.get(key) ?? [];
+        group.push(r);
+        variantsBySku.set(key, group);
+      }
       const leafOf = new Map<string, string | null>();
 
       for (const r of list) {
@@ -379,6 +392,7 @@ function ImportTab() {
             if (r.tags.length) patch.tags = r.tags;
             if (r.minOrderQty != null) patch.min_order_qty = r.minOrderQty;
             if (r.barcode) patch.barcode = r.barcode;
+            if (variantsBySku.has(r.sku.toLowerCase())) patch.has_variants = true;
             patch.is_active = r.active;
 
             if (Object.keys(patch).length) {
@@ -394,7 +408,7 @@ function ImportTab() {
               base_price: r.price,
               compare_at_price: r.compareAtPrice,
               stock_quantity: r.stock,
-              has_variants: false,
+              has_variants: variantsBySku.has(r.sku.toLowerCase()),
               description: r.description || null,
               category_id: leafOf.get(r.category) ?? null,
               brand: r.brand || null,
@@ -454,6 +468,69 @@ function ImportTab() {
         setProgress(Math.round((done / list.length) * 100));
       }
 
+      if (variantsBySku.size > 0) {
+        const idBySku = new Map<string, string>();
+        for (const skuChunk of chunk([...variantsBySku.keys()], 50)) {
+          const { data: found, error: findErr } = await supabase.from("products").select("id,sku").in("sku", skuChunk);
+          if (findErr) throw findErr;
+          for (const row of found ?? []) if (row.sku) idBySku.set(row.sku.toLowerCase(), row.id);
+        }
+        type VariantRow = { id: string; product_id: string; sku: string | null; color_name: string | null; color_hex: string | null; size: string | null };
+        const existingByProduct = new Map<string, VariantRow[]>();
+        const productIds = [...new Set([...idBySku.values()])];
+        for (const idChunk of chunk(productIds, 50)) {
+          const { data: variantData, error: varErr } = await supabase
+            .from("product_variants")
+            .select("id,product_id,sku,color_name,color_hex,size")
+            .in("product_id", idChunk);
+          if (varErr) throw varErr;
+          for (const v of (variantData ?? []) as VariantRow[]) {
+            const arr = existingByProduct.get(v.product_id) ?? [];
+            arr.push(v);
+            existingByProduct.set(v.product_id, arr);
+          }
+        }
+
+        for (const [sku, variantRows] of variantsBySku) {
+          const productId = idBySku.get(sku);
+          if (!productId) continue;
+          const existing = existingByProduct.get(productId) ?? [];
+          for (const r of variantRows) {
+            const attributes = r.variantAttributes;
+            const signature = attributeSignature(attributes);
+            const match = existing.find((v) =>
+              r.variantSku
+                ? v.sku === r.variantSku
+                : attributeSignature(decodeVariantMeta(v.color_hex)?.attributes ?? legacyAttributes(v.color_name, v.size, "Seçenek")) === signature,
+            );
+            const legacy = attributesToLegacy(attributes);
+            const payload = {
+              product_id: productId,
+              color_name: legacy.color_name || r.color || null,
+              color_hex: encodeVariantMeta({
+                attributes,
+                compare_at_price: r.variantCompareAtPrice,
+                is_active: r.variantActive,
+                image_url: r.variantImage || null,
+                color_hex: null,
+              }),
+              size: legacy.size || r.option || null,
+              stock_quantity: r.stock,
+              sku: r.variantSku || null,
+              price_override: r.variantPrice ?? r.price,
+            };
+            if (match) {
+              const { error } = await supabase.from("product_variants").update(payload).eq("id", match.id);
+              if (error) failed.push(`${r.variantSku || sku}: varyant güncellenemedi (${error.message})`);
+            } else {
+              const { data: created, error } = await supabase.from("product_variants").insert(payload).select("id,product_id,sku,color_name,color_hex,size").single();
+              if (error) failed.push(`${r.variantSku || sku}: varyant eklenemedi (${error.message})`);
+              else if (created) existing.push(created as VariantRow);
+            }
+          }
+        }
+      }
+
       if (zeroMissing) {
         const importedSkus = new Set(list.map((r) => r.sku.toLowerCase()));
         const missingProducts = p.data.filter((x) => x.sku && !importedSkus.has(x.sku.toLowerCase()));
@@ -465,7 +542,7 @@ function ImportTab() {
         }
       }
 
-      setReport({ added, updated, skipped: invalid + (valid.length - list.length), failed });
+      setReport({ added, updated, skipped: invalid, failed });
       toast.success(`Aktarım tamamlandı: ${added} eklendi, ${updated} güncellendi`);
       qc.invalidateQueries();
     } catch (e) {
@@ -682,7 +759,7 @@ function download(content: string, name: string, type: string) {
 
 async function loadAll() {
   const { data, error } = await supabase.from("products")
-    .select("id,title,slug,sku,description,base_price,compare_at_price,is_active,has_variants,stock_quantity,option_label,brand,vat_rate,unit,desi,short_description,seo_title,seo_description,tags,min_order_qty,barcode,categories(name),product_images(image_url,sort_order),product_variants(sku,color_name,size,stock_quantity,price_override)")
+    .select("id,title,slug,sku,description,base_price,compare_at_price,is_active,has_variants,stock_quantity,option_label,brand,vat_rate,unit,desi,short_description,seo_title,seo_description,tags,min_order_qty,barcode,categories(name),product_images(image_url,sort_order),product_variants(sku,color_name,color_hex,size,stock_quantity,price_override)")
     .order("created_at");
   if (error) throw error;
   return data.map((p) => ({ ...p, images: [...p.product_images].sort((a, b) => a.sort_order - b.sort_order).map((i) => i.image_url) }));
@@ -695,7 +772,11 @@ function ExportTab() {
     setBusy(kind);
     try {
       const list = await loadAll();
-      const header = ["SKU", "Ürün Adı", "Kategori", "Fiyat", "Liste Fiyatı", "Stok", "Varyant SKU", "Renk", "Seçenek", "Varyant Fiyatı", "Görseller", "Açıklama", "Aktif", "Marka", "KDV Oranı", "Birim", "Desi", "Kısa Açıklama", "SEO Meta Başlık", "SEO Meta Açıklama", "Etiketler", "Min. Sipariş Adedi", "GTIN / Barkod"];
+      const header = ["SKU", "Ürün Adı", "Kategori", "Fiyat", "Liste Fiyatı", "Stok", "Varyant SKU", "Renk", "Seçenek", "Varyant Fiyatı", "Varyant Liste Fiyatı", "Varyant Özellikleri", "Varyant Aktif", "Varyant Görseli", "Görseller", "Açıklama", "Aktif", "Marka", "KDV Oranı", "Birim", "Desi", "Kısa Açıklama", "SEO Meta Başlık", "SEO Meta Açıklama", "Etiketler", "Min. Sipariş Adedi", "GTIN / Barkod"];
+      const variantAttributes = (v: { color_name: string | null; color_hex: string | null; size: string | null }, label: string) => {
+        const meta = decodeVariantMeta(v.color_hex);
+        return meta ? meta.attributes : legacyAttributes(v.color_name, v.size, label);
+      };
       const rows = list.flatMap((p) => {
         const base = [p.sku, p.title, p.categories?.name ?? "", Number(p.base_price), p.compare_at_price == null ? null : Number(p.compare_at_price)];
         const commonTail = [
@@ -713,8 +794,13 @@ function ExportTab() {
           p.min_order_qty ?? 1,
           p.barcode ?? p.sku
         ];
-        if (!p.has_variants || p.product_variants.length === 0) return [[...base, p.stock_quantity, "", "", "", "", ...commonTail]];
-        return p.product_variants.map((v) => [...base, v.stock_quantity, v.sku ?? "", v.color_name ?? "", v.size ?? "", v.price_override == null ? null : Number(v.price_override), ...commonTail]);
+        if (!p.has_variants || p.product_variants.length === 0) return [[...base, p.stock_quantity, "", "", "", "", "", "", "", "", ...commonTail]];
+        return p.product_variants.map((v) => {
+          const meta = decodeVariantMeta(v.color_hex);
+          const attrs = variantAttributes(v, p.option_label ?? "Seçenek");
+          const attrText = Object.entries(attrs).map(([key, value]) => `${key}=${value}`).join(";");
+          return [...base, v.stock_quantity, v.sku ?? "", v.color_name ?? "", v.size ?? "", v.price_override == null ? null : Number(v.price_override), meta?.compare_at_price ?? "", attrText, (meta?.is_active ?? true) ? "Evet" : "Hayır", meta?.image_url ?? "", ...commonTail];
+        });
       });
 
       if (kind === "csv") {

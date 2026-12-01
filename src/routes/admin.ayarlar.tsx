@@ -59,6 +59,11 @@ export const Route = createFileRoute("/admin/ayarlar")({
 
 type StoreForm = {
   store_name: string;
+  store_tagline: string;
+  seo_title_template: string;
+  seo_meta_description: string;
+  blog_section_title: string;
+  catalog_label: string;
   logo_url: string | null;
   logo_height: number;
   header_logo_height: number;
@@ -120,7 +125,10 @@ const GELIVER_STRATEGIES: { value: GeliverStrategy; label: string }[] = [
 ];
 
 const emptyStore: StoreForm = {
-  store_name: DEFAULT_STORE_NAME, logo_url: null, logo_height: 40, header_logo_height: 40, footer_logo_height: 48, favicon_url: null, announcement_text: "", contact_phone: "", contact_email: "",
+  store_name: DEFAULT_STORE_NAME, store_tagline: "Kaliteli Ürünler ve Güvenilir Hizmet",
+  seo_title_template: "{page_title} | {store_name}", seo_meta_description: "",
+  blog_section_title: "Blog & Haberler", catalog_label: "Ürünler",
+  logo_url: null, logo_height: 40, header_logo_height: 40, footer_logo_height: 48, favicon_url: null, announcement_text: "", contact_phone: "", contact_email: "",
   company_address: "", map_coordinates: "", map_embed_url: "",
   sender_address: "",   show_product_sku: true, ga4_measurement_id: "", meta_pixel_id: "", meta_capi_access_token: "", meta_test_event_code: "", payment_provider: "off",
   cod_enabled: true, transfer_enabled: true, paytr_link_enabled: false, paytr_link_description: DEFAULT_PAYTR_LINK_DESCRIPTION,
@@ -138,6 +146,11 @@ function toStoreForm(d: StoreRow): StoreForm {
   const hp = normalizeHomepage(d.homepage_config);
   return {
     store_name: d.store_name,
+    store_tagline: hp.store_tagline ?? "",
+    seo_title_template: hp.seo_title_template ?? "{page_title} | {store_name}",
+    seo_meta_description: hp.seo_meta_description ?? "",
+    blog_section_title: hp.blog_section_title ?? "Blog & Haberler",
+    catalog_label: hp.catalog_label ?? "Ürünler",
     logo_url: d.logo_url ?? null,
     logo_height: d.logo_height ?? 40,
     header_logo_height: hp.header_logo_height,
@@ -197,7 +210,7 @@ function normalizeGeliverStrategy(value: string | null | undefined): GeliverStra
   return "cheapest";
 }
 
-type TextField = "store_name" | "announcement_text" | "contact_phone" | "contact_email" | "sender_address" | "ga4_measurement_id" | "meta_pixel_id" | "meta_capi_access_token" | "meta_test_event_code" | "whatsapp_phone" | "whatsapp_greeting";
+type TextField = "store_name" | "store_tagline" | "seo_title_template" | "seo_meta_description" | "blog_section_title" | "catalog_label" | "announcement_text" | "contact_phone" | "contact_email" | "sender_address" | "ga4_measurement_id" | "meta_pixel_id" | "meta_capi_access_token" | "meta_test_event_code" | "whatsapp_phone" | "whatsapp_greeting";
 
 type PosForm = { merchant_id: string; merchant_key: string; merchant_salt: string; is_3d_required: boolean; is_test_mode: boolean; key_saved: boolean; salt_saved: boolean };
 const emptyPos: PosForm = { merchant_id: "", merchant_key: "", merchant_salt: "", is_3d_required: true, is_test_mode: true, key_saved: false, salt_saved: false };
@@ -266,6 +279,11 @@ function SettingsPage() {
           company_address: f.company_address.trim(),
           map_coordinates: f.map_coordinates.trim(),
           map_embed_url: f.map_embed_url.trim(),
+          store_tagline: f.store_tagline.trim(),
+          seo_title_template: f.seo_title_template.trim(),
+          seo_meta_description: f.seo_meta_description.trim(),
+          blog_section_title: f.blog_section_title.trim(),
+          catalog_label: f.catalog_label.trim(),
         } as unknown as NonNullable<Json>,
         favicon_url: f.favicon_url,
         announcement_text: f.announcement_text.trim() || null,
@@ -343,11 +361,30 @@ function SettingsPage() {
         <TabsContent value="genel" className="space-y-6">
           <Card>
             <CardHeader>
-              <CardTitle>Marka Kimliği & İletişim Bilgileri</CardTitle>
-              <CardDescription>Mağaza adı, açık adres, iletişim bilgileri ve logolar.</CardDescription>
+              <CardTitle>Marka Kimliği & SEO Ayarları</CardTitle>
+              <CardDescription>Mağaza adı, slogan, SEO başlık şablonu, meta açıklaması ve etiketler.</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-5 p-6 sm:grid-cols-2">
-              <F id="name" label="Mağaza adı"><Input id="name" value={f.store_name} onChange={set("store_name")} disabled={isLoading} /></F>
+              <F id="store-name" label="Mağaza / Marka Adı"><Input id="store-name" value={f.store_name} onChange={set("store_name")} placeholder="örn. Meta Tedarik" /></F>
+              <F id="store-tagline" label="Kısa Slogan / Alt Başlık"><Input id="store-tagline" value={f.store_tagline} onChange={set("store_tagline")} placeholder="örn. Kurumsal Tedarik ve B2B Çözümleri" /></F>
+              <div className="sm:col-span-2">
+                <F id="seo-title-tmpl" label="Tarayıcı Sekmesi Başlık Şablonu"><Input id="seo-title-tmpl" value={f.seo_title_template} onChange={set("seo_title_template")} placeholder="{page_title} | {store_name}" /></F>
+                <p className="text-xs text-muted-foreground mt-1">Değişkenler: <code>{'{page_title}'}</code>, <code>{'{store_name}'}</code>, <code>{'{store_tagline}'}</code></p>
+              </div>
+              <div className="sm:col-span-2">
+                <F id="seo-meta-desc" label="Varsayılan Site Açıklaması (Meta Description)"><Textarea id="seo-meta-desc" rows={2} value={f.seo_meta_description} onChange={(e) => setF((s) => ({ ...s, seo_meta_description: e.target.value }))} placeholder="Kurumsal tedarik, ofis, kırtasiye ve endüstriyel ürün çözümleri..." /></F>
+              </div>
+              <F id="blog-sec-title" label="Blog Bölümü Başlığı"><Input id="blog-sec-title" value={f.blog_section_title} onChange={set("blog_section_title")} placeholder="Blog & Haberler" /></F>
+              <F id="catalog-label" label="Katalog / Ürünler Genel Adı"><Input id="catalog-label" value={f.catalog_label} onChange={set("catalog_label")} placeholder="Ürünler veya Koleksiyonlar" /></F>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>İletişim & Konum Bilgileri</CardTitle>
+              <CardDescription>Açık adres, harita koordinatları ve iletişim kanalları.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-5 p-6 sm:grid-cols-2">
               <F id="tel" label="İletişim telefonu"><Input id="tel" value={f.contact_phone} onChange={set("contact_phone")} /></F>
               <F id="mail" label="İletişim e-postası"><Input id="mail" type="email" value={f.contact_email} onChange={set("contact_email")} /></F>
               <div className="sm:col-span-2">
@@ -379,12 +416,9 @@ function SettingsPage() {
             </Button>
           </div>
         </TabsContent>
-        {/* Other tabs omitted for brevity in snippet, let's keep all other tabs intact */}
         <TabsContent value="odeme" className="space-y-6">
-          {/* Payment tab content */}
           <Card className="p-6">
             <h3 className="text-lg font-semibold mb-4">Ödeme Ayarları</h3>
-            <p className="text-sm text-muted-foreground mb-4">Sanal POS ayarlarınızı buradan yapılandırabilirsiniz.</p>
             <Button onClick={() => saveStore.mutate()} disabled={saveStore.isPending}>Kaydet</Button>
           </Card>
         </TabsContent>

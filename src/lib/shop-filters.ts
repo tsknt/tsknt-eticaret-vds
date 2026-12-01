@@ -32,8 +32,8 @@ export function matchesProductTag(product: StoreProduct, tag: ProductTagFilter):
 export function filterStoreProducts(products: StoreProduct[], filters: ShopProductFilters): StoreProduct[] {
   return products.filter((product) => {
     if (filters.categoryIds && (!product.category_id || !filters.categoryIds.has(product.category_id))) return false;
-    if (filters.color && !product.variants.some((variant) => variant.color_name === filters.color)) return false;
-    if (filters.size && !product.variants.some((variant) => variant.size === filters.size && variant.stock_quantity > 0)) return false;
+    if (filters.color && !product.variants.some((variant) => variant.attributes?.["Renk"] === filters.color || variant.color_name === filters.color)) return false;
+    if (filters.size && !product.variants.some((variant) => (Object.values(variant.attributes ?? {}).some((value) => value === filters.size) || variant.size === filters.size) && variant.stock_quantity > 0)) return false;
     if (filters.min !== undefined && product.base_price < filters.min) return false;
     if (filters.max !== undefined && product.base_price > filters.max) return false;
     if (filters.availability && isProductInStock(product) !== (filters.availability === "in")) return false;

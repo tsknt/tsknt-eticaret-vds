@@ -11,8 +11,8 @@ export const Route = createFileRoute("/blog_/$slug")({
     return post;
   },
   head: ({ loaderData }) => {
-    const title = loaderData ? `${loaderData.title} | Moda Blogu` : "Yazı bulunamadı | Moda Blogu";
-    const desc = loaderData?.excerpt?.slice(0, 160) || "Moda blogumuzdan yazılar.";
+    const title = loaderData ? `${loaderData.title} | Kurumsal Tedarik Blogu` : "Yazı bulunamadı | Kurumsal Tedarik Blogu";
+    const desc = loaderData?.excerpt?.slice(0, 160) || "Kurumsal tedarik blogumuzdan yazılar.";
     const img = loaderData?.image_url?.startsWith("https://") ? loaderData.image_url : null;
     return { meta: [
       { title }, { name: "description", content: desc },
@@ -35,7 +35,7 @@ function BlogPostPage() {
   return (
     <StoreLayout>
       <article className="mx-auto max-w-3xl px-4 py-16">
-        <Link to="/blog" className="text-sm text-muted-foreground hover:underline">← Moda Blogu</Link>
+        <Link to="/blog" className="text-sm text-muted-foreground hover:underline">← Kurumsal Tedarik Blogu</Link>
         <p className="mt-6 text-xs font-medium uppercase tracking-wider text-muted-foreground">{post.tag} · {new Date(`${post.published_at}T00:00:00`).toLocaleDateString("tr-TR", { day: "2-digit", month: "long", year: "numeric" })}</p>
         <h1 className="mt-3 text-4xl font-medium leading-tight md:text-5xl">{post.title}</h1>
         {post.author && <p className="mt-3 text-sm">Yazan {post.author}</p>}

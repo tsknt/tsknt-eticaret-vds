@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowUp, ArrowDown, ImagePlus, Loader2, Plus, Sparkles, Trash2, Wand2, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, ArrowDown, ImagePlus, Loader2, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -24,19 +24,31 @@ import {
   splitProductSpecifications,
   type ProductMeta,
 } from "@/lib/product-meta";
-import { buildVariantMatrix, CRITICAL_STOCK, discountPercent, slugify, type VariantDraft } from "@/lib/catalog";
+import { buildAttributeMatrix, CRITICAL_STOCK, discountPercent, slugify, type VariantDraft } from "@/lib/catalog";
+import {
+  attributeSignature,
+  attributesToLegacy,
+  buildAttributeGroups,
+  decodeVariantMeta,
+  encodeVariantMeta,
+  isColorKey,
+  legacyAttributes,
+  normalizeAttributes,
+  splitAttributeValues,
+} from "@/lib/variant-attributes";
 import { RichTextEditor } from "@/components/admin/RichTextEditor";
 import { deleteImageByUrl, uploadImage } from "@/lib/storage";
 import { suggestedSpecKeysForCategory } from "@/lib/spec-filters";
 import { cn } from "@/lib/utils";
 
-const LABEL_PRESETS = ["Ölçü", "Kapasite", "Model", "Beden", "Numara", "Kasa Çapı", "Ağırlık", "Paket Adedi", "Hacim", "Tip"];
-const VARIANT_TEMPLATES = {
-  "Genel / Ölçü": ["Standart", "Küçük", "Orta", "Büyük"],
-  "Hacim / Kapasite": ["20L", "40L", "60L", "100L"],
-  "Giyim / Tekstil": ["XS", "S", "M", "L", "XL", "XXL"],
-};
+const ATTRIBUTE_PRESETS = [
+  { key: "Ölçü", values: "60x40x30 cm, 80x50x40 cm, 100x60x50 cm" },
+  { key: "Renk", values: "Gri, Siyah, Beyaz, Lacivert" },
+  { key: "Malzeme Kalitesi", values: "1. Sınıf PP, 2. Sınıf PP, Cam Elyaf" },
+  { key: "Kalınlık", values: "2 mm, 3 mm, 4 mm" },
+];
 type SpecRow = { key: string; value: string };
+type AttributeGroupDraft = { key: string; valuesText: string };
 
 type Basics = {
   title: string; slug: string; category_id: string | null; description: string; sku: string;
@@ -121,7 +133,10 @@ export function ProductForm({ productId }: { productId?: string }) {
   const [variants, setVariants] = useState<VariantDraft[]>([]);
   const [hasVariants, setHasVariants] = useState(true);
   const [optionLabel, setOptionLabel] = useState("Ölçü");
-  const [useColor, setUseColor] = useState(true);
+  const [attributeGroups, setAttributeGroups] = useState<AttributeGroupDraft[]>([]);
+  const [bulkPrice, setBulkPrice] = useState("");
+  const [bulkCompare, setBulkCompare] = useState("");
+  const [bulkStock, setBulkStock] = useState("");
   const [singleStock, setSingleStock] = useState(0);
   const [specs, setSpecs] = useState<SpecRow[]>([]);
   const [meta, setMeta] = useState<ProductMeta>({ ...DEFAULT_PRODUCT_META, priceMode: "manual" });
@@ -129,11 +144,6 @@ export function ProductForm({ productId }: { productId?: string }) {
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-
-  // quick builder
-  const [qbColors, setQbColors] = useState<{ name: string; hex: string }[]>([{ name: "", hex: "#111111" }]);
-  const [qbSizes, setQbSizes] = useState<string[]>([]);
-  const [qbCustomSize, setQbCustomSize] = useState("");
 
   useEffect(() => {
     const p = existing.data;
@@ -149,15 +159,30 @@ export function ProductForm({ productId }: { productId?: string }) {
     setHasVariants(p.has_variants);
     setOptionLabel(p.option_label || "Ölçü");
     setSingleStock(p.stock_quantity);
-    setUseColor(!p.has_variants || (p.product_variants ?? []).length === 0 || (p.product_variants ?? []).some((v) => v.color_name));
     const parsedSpecs = splitProductSpecifications(p.specifications);
     setSpecs(parsedSpecs.specs);
     setMeta(parsedSpecs.meta);
     setImages([...(p.product_images ?? [])].sort((a, b) => a.sort_order - b.sort_order).map((i) => i.image_url));
-    setVariants((p.product_variants ?? []).map((v) => ({
-      id: v.id, color_name: v.color_name ?? "", color_hex: v.color_hex ?? "#000000", size: v.size ?? "",
-      stock_quantity: v.stock_quantity, sku: v.sku ?? "", price_override: v.price_override != null ? String(v.price_override) : "",
-    })));
+    const loaded = (p.product_variants ?? []).map((v) => {
+      const parsedMeta = decodeVariantMeta(v.color_hex);
+      const attributes = parsedMeta?.attributes ?? legacyAttributes(v.color_name, v.size, p.option_label || "Seçenek");
+      return {
+        id: v.id,
+        color_name: v.color_name ?? "",
+        color_hex: parsedMeta?.color_hex ?? "",
+        size: v.size ?? "",
+        stock_quantity: v.stock_quantity,
+        sku: v.sku ?? "",
+        price_override: v.price_override != null ? String(v.price_override) : "",
+        attributes,
+        compare_at_price: parsedMeta?.compare_at_price != null ? String(parsedMeta.compare_at_price) : "",
+        is_active: parsedMeta?.is_active ?? true,
+        image_url: parsedMeta?.image_url ?? "",
+      } satisfies VariantDraft;
+    });
+    setVariants(loaded);
+    const groups = buildAttributeGroups(loaded.map((variant) => variant.attributes));
+    setAttributeGroups(groups.length ? groups.map((group) => ({ key: group.key, valuesText: group.values.join(", ") })) : [{ key: p.option_label || "Ölçü", valuesText: "" }]);
   }, [existing.data]);
 
   const set = (patch: Partial<Basics>) => setBasics((b) => ({ ...b, ...patch }));
@@ -208,20 +233,52 @@ export function ProductForm({ productId }: { productId?: string }) {
   const updateVariant = (i: number, patch: Partial<VariantDraft>) =>
     setVariants((vs) => vs.map((v, k) => (k === i ? { ...v, ...patch } : v)));
   const addVariant = () =>
-    setVariants((vs) => [...vs, { color_name: "", color_hex: "#000000", size: "", stock_quantity: 0, sku: "", price_override: "" }]);
+    setVariants((vs) => [...vs, {
+      color_name: "", color_hex: "", size: "", stock_quantity: 0, sku: "", price_override: "",
+      attributes: {}, compare_at_price: "", is_active: true, image_url: "",
+    }]);
+
+  const activeGroups = useMemo(
+    () =>
+      attributeGroups
+        .map((group) => ({ key: group.key.trim(), values: splitAttributeValues(group.valuesText) }))
+        .filter((group) => group.key && group.values.length),
+    [attributeGroups],
+  );
 
   function generateMatrix() {
-    const colors = useColor ? qbColors.filter((c) => c.name.trim()) : [];
-    if (!colors.length && !qbSizes.length) {
-      toast.error(`En az bir renk veya ${optionLabel.toLocaleLowerCase("tr")} seçin`);
+    if (!activeGroups.length) {
+      toast.error("En az bir özellik başlığı ve değer girin");
       return;
     }
-    const rows = buildVariantMatrix(colors, qbSizes, basics.sku);
-    const key = (v: VariantDraft) => `${v.color_name.toLowerCase()}|${v.size.toLowerCase()}`;
-    const existingKeys = new Set(variants.map(key));
-    const fresh = rows.filter((r) => !existingKeys.has(key(r)));
+    const rows = buildAttributeMatrix(activeGroups, basics.sku);
+    const existingKeys = new Set(variants.map((variant) => attributeSignature(variant.attributes)));
+    const fresh = rows.filter((row) => !existingKeys.has(attributeSignature(row.attributes)));
     setVariants((vs) => [...vs, ...fresh]);
-    toast.success(`${fresh.length} varyant eklendi`);
+    toast.success(fresh.length ? `${fresh.length} yeni varyant eklendi` : "Tüm kombinasyonlar zaten mevcut");
+  }
+
+  function applyBulk(target: "price" | "compare" | "stock" | "all") {
+    const usePrice = target === "price" || target === "all";
+    const useCompare = target === "compare" || target === "all";
+    const useStock = target === "stock" || target === "all";
+    const patch: Partial<VariantDraft> = {};
+    if (usePrice && bulkPrice.trim() !== "") {
+      if (!Number.isFinite(Number(bulkPrice))) { toast.error("Fiyat geçersiz"); return; }
+      patch.price_override = bulkPrice.trim();
+    }
+    if (useCompare && bulkCompare.trim() !== "") {
+      if (!Number.isFinite(Number(bulkCompare))) { toast.error("Liste fiyatı geçersiz"); return; }
+      patch.compare_at_price = bulkCompare.trim();
+    }
+    if (useStock && bulkStock.trim() !== "") {
+      const stock = Number(bulkStock);
+      if (!Number.isFinite(stock) || stock < 0) { toast.error("Stok geçersiz"); return; }
+      patch.stock_quantity = Math.floor(stock);
+    }
+    if (!Object.keys(patch).length) { toast.error("Uygulanacak değer girin"); return; }
+    setVariants((vs) => vs.map((variant) => ({ ...variant, ...patch })));
+    toast.success(target === "all" ? "Tüm değerler varyantlara uygulandı" : "Değer varyantlara uygulandı");
   }
 
   async function onSave(e: React.FormEvent) {
@@ -246,7 +303,7 @@ export function ProductForm({ productId }: { productId?: string }) {
         compare_at_price: basics.compare_at_price ? Number(basics.compare_at_price) : null,
         has_variants: hasVariants,
         stock_quantity: hasVariants ? 0 : Math.max(0, Math.floor(Number(singleStock) || 0)),
-        option_label: optionLabel.trim() || "Seçenek",
+        option_label: activeGroups[0]?.key || optionLabel.trim() || "Seçenek",
         specifications: mergeProductSpecifications(
           specs.map((x) => ({ key: x.key.trim(), value: x.value.trim() })).filter((x) => x.key),
           meta,
@@ -286,15 +343,25 @@ export function ProductForm({ productId }: { productId?: string }) {
       if (keepIds.length) delQ = delQ.not("id", "in", `(${keepIds.join(",")})`);
       const delV = await delQ;
       if (delV.error) throw delV.error;
-      const toRow = (v: VariantDraft) => ({
-        product_id: id!,
-        color_name: useColor ? v.color_name || null : null,
-        color_hex: useColor ? v.color_hex || null : null,
-        size: v.size || null,
-        stock_quantity: Number(v.stock_quantity) || 0,
-        sku: v.sku || null,
-        price_override: v.price_override ? Number(v.price_override) : null,
-      });
+      const toRow = (v: VariantDraft) => {
+        const attributes = normalizeAttributes(v.attributes);
+        const legacy = attributesToLegacy(attributes);
+        return {
+          product_id: id!,
+          color_name: legacy.color_name || v.color_name || null,
+          color_hex: encodeVariantMeta({
+            attributes,
+            compare_at_price: v.compare_at_price ? Number(v.compare_at_price) : null,
+            is_active: v.is_active !== false,
+            image_url: v.image_url || null,
+            color_hex: v.color_hex || null,
+          }),
+          size: legacy.size || v.size || null,
+          stock_quantity: Number(v.stock_quantity) || 0,
+          sku: v.sku || null,
+          price_override: v.price_override ? Number(v.price_override) : null,
+        };
+      };
       for (const v of variants.filter((v) => v.id)) {
         const { error } = await supabase.from("product_variants").update(toRow(v)).eq("id", v.id!);
         if (error) throw error;
@@ -555,84 +622,96 @@ export function ProductForm({ productId }: { productId?: string }) {
                 </div>
               ) : (
                 <div className="space-y-6 pt-4">
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div className="space-y-2">
-                      <Label htmlFor="p-optlabel">Seçenek Başlığı</Label>
-                      <Input id="p-optlabel" list="opt-labels" value={optionLabel} onChange={(e) => setOptionLabel(e.target.value)} placeholder="Ölçü, Model, Kapasite..." />
-                      <datalist id="opt-labels">{LABEL_PRESETS.map((l) => <option key={l} value={l} />)}</datalist>
-                    </div>
-                    <label className="flex items-center justify-between gap-3 self-end rounded-lg border p-3 text-sm font-medium">Renk / Tip Özelliği Kullan <Switch checked={useColor} onCheckedChange={setUseColor} /></label>
-                  </div>
-
                   <div className="rounded-xl border border-dashed bg-muted/40 p-4">
-                    <div className="mb-3 flex items-center gap-2 text-sm font-semibold"><Wand2 className="h-4 w-4 text-primary" /> Hızlı Varyant Oluşturucu</div>
-                    <div className="grid gap-4 md:grid-cols-2">
-                      {useColor && (
-                        <div className="space-y-2">
-                          <Label>Seçenek 1 (Renk / Tip)</Label>
-                          {qbColors.map((c, i) => (
-                            <div key={i} className="flex gap-2">
-                              <input type="color" value={c.hex} onChange={(e) => setQbColors((cs) => cs.map((x, k) => (k === i ? { ...x, hex: e.target.value } : x)))} className="h-9 w-10 cursor-pointer rounded border bg-transparent" />
-                              <Input placeholder="Ör: Siyah" value={c.name} onChange={(e) => setQbColors((cs) => cs.map((x, k) => (k === i ? { ...x, name: e.target.value } : x)))} />
-                              <Button type="button" variant="ghost" size="icon" onClick={() => setQbColors((cs) => cs.filter((_, k) => k !== i))}><X /></Button>
-                            </div>
-                          ))}
-                          <Button type="button" variant="ghost" size="sm" onClick={() => setQbColors((cs) => [...cs, { name: "", hex: "#cccccc" }])}><Plus /> Seçenek ekle</Button>
-                        </div>
-                      )}
-                      <div className="space-y-2">
-                        <Label>Seçenek 2 (Ölçü / Kapasite / Model)</Label>
-                        <div className="mb-2 flex flex-wrap gap-1">
-                          {Object.entries(VARIANT_TEMPLATES).map(([name, values]) => (
-                            <Button key={name} type="button" variant="outline" size="sm" className="h-6 px-1.5 text-[10px]" onClick={() => setQbSizes(values)}>{name}</Button>
-                          ))}
-                        </div>
-                        <div className="flex flex-wrap gap-1.5 mb-2">
-                          {qbSizes.map(s => (
-                            <Badge key={s} variant="secondary" className="cursor-pointer" onClick={() => setQbSizes(ss => ss.filter(x => x !== s))}>{s} <X className="ml-1 h-3 w-3" /></Badge>
-                          ))}
-                        </div>
-                        <div className="flex gap-2">
-                          <Input placeholder="Ör: 42 mm" value={qbCustomSize} onChange={(e) => setQbCustomSize(e.target.value)} />
-                          <Button type="button" variant="outline" size="sm" onClick={() => { const v = qbCustomSize.trim(); if (v && !qbSizes.includes(v)) setQbSizes((s) => [...s, v]); setQbCustomSize(""); }}>Ekle</Button>
-                        </div>
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="h-4 w-4 text-primary" /> Çoklu Özellik Grubu</div>
+                      <div className="flex flex-wrap gap-1">
+                        {ATTRIBUTE_PRESETS.map((preset) => (
+                          <Button key={preset.key} type="button" variant="outline" size="sm" className="h-7 text-[10px]"
+                            onClick={() => setAttributeGroups((groups) => groups.some((group) => group.key === preset.key) ? groups : [...groups, { key: preset.key, valuesText: preset.values }])}>
+                            + {preset.key}
+                          </Button>
+                        ))}
                       </div>
                     </div>
-                    <Button type="button" className="mt-4 w-full sm:w-auto" onClick={generateMatrix}><Sparkles className="mr-2 h-4 w-4" /> Kombinasyonları Oluştur</Button>
+                    <p className="mb-4 text-xs text-muted-foreground">Her başlık için değerleri virgül veya Enter ile ayırın. "Kombinasyonları Oluştur" tüm başlıkların kartezyen çarpımını üretir; mevcut satırların fiyat/stok verileri korunur.</p>
+                    <div className="space-y-3">
+                      {attributeGroups.map((group, index) => (
+                        <div key={index} className="grid gap-2 sm:grid-cols-[220px_1fr_auto]">
+                          <Input placeholder="Özellik başlığı (Ölçü, Renk...)" value={group.key}
+                            onChange={(e) => setAttributeGroups((groups) => groups.map((g, k) => (k === index ? { ...g, key: e.target.value } : g)))} />
+                          <Textarea rows={1} placeholder="Değerler: 60x40, 80x50, 100x60" value={group.valuesText}
+                            onChange={(e) => setAttributeGroups((groups) => groups.map((g, k) => (k === index ? { ...g, valuesText: e.target.value } : g)))} />
+                          <div className="flex items-start gap-1">
+                            {splitAttributeValues(group.valuesText).length > 1 && (
+                              <Badge variant="secondary" className="h-9 shrink-0">{splitAttributeValues(group.valuesText).length} değer</Badge>
+                            )}
+                            <Button type="button" variant="ghost" size="icon" aria-label="Özellik grubunu sil"
+                              onClick={() => setAttributeGroups((groups) => groups.filter((_, k) => k !== index))}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      <Button type="button" variant="outline" onClick={() => setAttributeGroups((groups) => [...groups, { key: "", valuesText: "" }])}><Plus className="h-4 w-4" /> Özellik Grubu Ekle</Button>
+                      <Button type="button" onClick={generateMatrix}><Sparkles className="h-4 w-4" /> Varyant Kombinasyonlarını Oluştur</Button>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border bg-muted/30 p-4">
+                    <div className="mb-3 flex items-center gap-2 text-sm font-semibold">Tümüne Toplu Fiyat / Stok Uygula</div>
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                      <div className="space-y-1.5"><Label className="text-xs">Fiyat (₺)</Label><Input type="number" step="0.01" min="0" value={bulkPrice} onChange={(e) => setBulkPrice(e.target.value)} placeholder="Ör: 249,90" /></div>
+                      <div className="space-y-1.5"><Label className="text-xs">Liste Fiyatı (₺)</Label><Input type="number" step="0.01" min="0" value={bulkCompare} onChange={(e) => setBulkCompare(e.target.value)} placeholder="Ör: 299,90" /></div>
+                      <div className="space-y-1.5"><Label className="text-xs">Stok</Label><Input type="number" min="0" value={bulkStock} onChange={(e) => setBulkStock(e.target.value)} placeholder="Ör: 25" /></div>
+                      <div className="flex items-end"><Button type="button" className="w-full" onClick={() => applyBulk("all")}>Tümüne Uygula</Button></div>
+                    </div>
                   </div>
 
                   <div className="overflow-x-auto">
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          {useColor && <TableHead className="w-40">Seçenek 1</TableHead>}
-                          <TableHead className="w-32">Seçenek 2</TableHead>
-                          <TableHead className="w-24">Stok</TableHead>
-                          <TableHead>SKU / Kod</TableHead>
-                          <TableHead className="w-28">Özel Fiyat</TableHead>
+                          {activeGroups.map((group) => <TableHead key={group.key} className="min-w-28">{group.key}</TableHead>)}
+                          <TableHead className="w-28">Görsel</TableHead>
+                          <TableHead className="w-40">SKU / Kod</TableHead>
+                          <TableHead className="w-24">Fiyat (₺)</TableHead>
+                          <TableHead className="w-28">Liste Fiyatı (₺)</TableHead>
+                          <TableHead className="w-20">Stok</TableHead>
+                          <TableHead className="w-16">Aktif</TableHead>
                           <TableHead className="w-10" />
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {variants.map((v, i) => (
-                          <TableRow key={v.id ?? `new-${i}`}>
-                            {useColor && (
-                              <TableCell>
-                                <div className="flex items-center gap-2">
-                                  <input type="color" value={v.color_hex || "#000000"} onChange={(e) => updateVariant(i, { color_hex: e.target.value })} className="h-8 w-8 shrink-0 cursor-pointer rounded border" />
-                                  <Input className="h-8 text-sm" value={v.color_name} onChange={(e) => updateVariant(i, { color_name: e.target.value })} />
-                                </div>
+                        {variants.map((variant, index) => (
+                          <TableRow key={variant.id ?? `new-${index}`}>
+                            {activeGroups.map((group) => (
+                              <TableCell key={group.key}>
+                                <Input className="h-8 min-w-24 text-sm" value={variant.attributes[group.key] ?? ""}
+                                  onChange={(e) => updateVariant(index, { attributes: { ...variant.attributes, [group.key]: e.target.value } })} />
+                                {isColorKey(group.key) && (
+                                  <input type="color" value={variant.color_hex || "#cccccc"} onChange={(e) => updateVariant(index, { color_hex: e.target.value })}
+                                    className="mt-1 h-6 w-full cursor-pointer rounded border bg-transparent" aria-label={`${group.key} rengi`} />
+                                )}
                               </TableCell>
-                            )}
-                            <TableCell><Input className="h-8 text-sm" value={v.size} onChange={(e) => updateVariant(i, { size: e.target.value })} /></TableCell>
-                            <TableCell><Input type="number" className="h-8 text-sm" value={v.stock_quantity} onChange={(e) => updateVariant(i, { stock_quantity: Number(e.target.value) })} /></TableCell>
-                            <TableCell><Input className="h-8 text-xs font-mono" value={v.sku} onChange={(e) => updateVariant(i, { sku: e.target.value.toUpperCase() })} /></TableCell>
-                            <TableCell><Input type="number" step="0.01" className="h-8 text-sm" value={v.price_override} onChange={(e) => updateVariant(i, { price_override: e.target.value })} /></TableCell>
-                            <TableCell><Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => setVariants(vs => vs.filter((_, k) => k !== i))}><Trash2 className="h-4 w-4 text-destructive" /></Button></TableCell>
+                            ))}
+                            <TableCell>
+                              <div className="flex items-center gap-1">
+                                {variant.image_url ? <img src={variant.image_url} alt="" className="h-8 w-8 rounded object-cover" /> : null}
+                                <Input className="h-8 min-w-24 text-xs" value={variant.image_url} onChange={(e) => updateVariant(index, { image_url: e.target.value })} placeholder="https://…" />
+                              </div>
+                            </TableCell>
+                            <TableCell><Input className="h-8 text-xs font-mono" value={variant.sku} onChange={(e) => updateVariant(index, { sku: e.target.value.toUpperCase() })} /></TableCell>
+                            <TableCell><Input type="number" step="0.01" className="h-8 text-sm" value={variant.price_override} onChange={(e) => updateVariant(index, { price_override: e.target.value })} /></TableCell>
+                            <TableCell><Input type="number" step="0.01" className="h-8 text-sm" value={variant.compare_at_price} onChange={(e) => updateVariant(index, { compare_at_price: e.target.value })} /></TableCell>
+                            <TableCell><Input type="number" min="0" className={cn("h-8 text-sm", variant.stock_quantity <= CRITICAL_STOCK && "border-destructive text-destructive")} value={variant.stock_quantity} onChange={(e) => updateVariant(index, { stock_quantity: Number(e.target.value) })} /></TableCell>
+                            <TableCell><Switch checked={variant.is_active} onCheckedChange={(checked) => updateVariant(index, { is_active: checked })} /></TableCell>
+                            <TableCell><Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => setVariants((vs) => vs.filter((_, k) => k !== index))}><Trash2 className="h-4 w-4 text-destructive" /></Button></TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
                     </Table>
+                    {variants.length === 0 && <p className="mt-3 text-sm text-muted-foreground">Henüz varyant yok. Özellik gruplarını tanımlayıp kombinasyonları oluşturun.</p>}
                   </div>
                 </div>
               )}

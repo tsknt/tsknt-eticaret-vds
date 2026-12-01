@@ -766,7 +766,7 @@ function CheckoutPage() {
                 <div className="flex-1 text-sm">
                   <p className="font-medium">{l.title}</p>
                   <p className="text-xs text-muted-foreground">
-                    {[l.colorName, l.size].filter(Boolean).join(" / ")}
+                    {l.variantLabel ?? [l.colorName, l.size].filter(Boolean).join(" / ")}
                   </p>
                 </div>
                 <p className="text-sm font-medium">{formatTRY(l.price * l.quantity)}</p>

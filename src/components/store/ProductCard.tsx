@@ -2,9 +2,10 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Eye, Heart, SlidersHorizontal, ShoppingBag } from "lucide-react";
 import { useCart } from "@/lib/cart";
-import { uniqueColors, uniqueSizes, useStoreSettings, type StoreProduct } from "@/lib/store-data";
+import { productPriceRange, uniqueColors, uniqueSizes, useStoreSettings, type StoreProduct } from "@/lib/store-data";
 import { toast } from "sonner";
 import { discountPercent } from "@/lib/catalog";
+import { formatTRY } from "@/lib/format";
 import { PriceTag, VariantPicker } from "./VariantPicker";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
@@ -25,6 +26,8 @@ export function ProductCard({
   const single = !product.has_variants;
   const colors = single ? [] : uniqueColors(product);
   const options = single || colors.length ? [] : uniqueSizes(product);
+  const range = single ? null : productPriceRange(product);
+  const showRange = Boolean(range) && (range!.max > range!.min || product.variants.length > 1);
   function quickAdd() {
     if (product.stock_quantity < 1) {
       toast.error("Bu ürün tükendi");
@@ -144,11 +147,22 @@ export function ProductCard({
           {product.title}
         </Link>
         {showSku && <p className="mt-1 text-[10px] uppercase tracking-wide text-muted-foreground">Ürün Kodu: {product.sku}</p>}
-        <PriceTag
-          price={product.base_price}
-          compareAt={product.compare_at_price}
-          className="mt-1 justify-center text-base font-normal"
-        />
+        {showRange && range ? (
+          <p className="mt-1 text-base">
+            {range.max > range.min ? (
+              <span className="font-semibold">{formatTRY(range.min)} – {formatTRY(range.max)}</span>
+            ) : (
+              <span className="font-semibold">{formatTRY(range.min)}</span>
+            )}
+            <span className="ml-1 text-xs text-muted-foreground">başlayan fiyatlarla</span>
+          </p>
+        ) : (
+          <PriceTag
+            price={product.base_price}
+            compareAt={product.compare_at_price}
+            className="mt-1 justify-center text-base font-normal"
+          />
+        )}
         {colors.length > 0 && (
           <div className="mt-3 flex justify-center gap-2">
             {colors.map((c, index) => (

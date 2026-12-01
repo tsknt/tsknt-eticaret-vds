@@ -1,15 +1,17 @@
 import type { PublicStoreSettings } from "@/lib/store-data";
+import { normalizeHomepage } from "@/lib/homepage";
 
-export const DEFAULT_STORE_NAME = "Mağazam";
+export const DEFAULT_STORE_NAME = "Mağaza";
 
 export const DEFAULT_STORE_DESCRIPTION =
-  "Kurumsal ihtiyaçlarınıza uygun ürünler, güvenilir tedarik ve hızlı teslimat.";
+  "Mağazamızdaki en yeni ürünleri ve çözümleri keşfedin.";
 
 /** Root route loader output used by every page head and the storefront bootstrap. */
 export type RootStoreData = {
   storeName: string;
   faviconUrl: string | null;
   settings: PublicStoreSettings | null;
+  homepage: ReturnType<typeof normalizeHomepage>;
 };
 
 type HeadMatch = { routeId: string; loaderData?: unknown };
@@ -70,17 +72,23 @@ type SeoMeta = { title: string } | { name: string; content: string } | { propert
 
 type StoreSeoInput = {
   storeName: string;
+  tagline?: string;
   title: string;
   description: string;
   path: string;
   image?: string | null;
   noIndex?: boolean;
   origin?: string | null;
+  titleTemplate?: string;
 };
 
 /** Shared title/description/OpenGraph/canonical tags for storefront pages. */
 export function storeSeoHead(input: StoreSeoInput) {
-  const fullTitle = `${input.title} | ${input.storeName}`;
+  const template = input.titleTemplate || "{page_title} | {store_name}";
+  const fullTitle = template
+    .replace("{page_title}", input.title)
+    .replace("{store_name}", input.storeName)
+    .replace("{store_tagline}", input.tagline || "");
   const url = absoluteStoreUrl(input.path, input.origin ?? null);
   const image = (input.image ?? "").trim();
   const meta: SeoMeta[] = [
@@ -173,7 +181,7 @@ export function shopCanonicalPath(filters: ShopSeoFilters): string {
 
 /** Title describes the active category and marks filtered listings. */
 export function shopSeoTitle(categoryName: string | null, filters: ShopSeoFilters): string {
-  const scope = categoryName || "Mağaza — Tüm Ürünler";
+  const scope = categoryName || "Ürünler";
   return hasNonCategoryFilters(filters) ? `${scope} — Filtrelenmiş Ürünler` : scope;
 }
 
@@ -201,9 +209,9 @@ export function shopSeoDescription(categoryName: string | null, filters: ShopSeo
   const specValues = Object.values(filters.spec ?? {}).filter(Boolean);
   if (specValues.length) parts.push(specValues.join(", "));
   if (parts.length === 0) {
-    return `${scope} en yeni trend ürünleri keşfedin. Kategori, renk, beden ve fiyata göre filtreleyin.`;
+    return `${scope} en yeni ürünleri ve çözümleri keşfedin. Kategori, renk ve fiyata göre filtreleyin.`;
   }
-  return `${scope} ${parts.join(", ")} ürünleri keşfedin. Güvenli ödeme ve hızlı teslimat.`;
+  return `${scope} ${parts.join(", ")} ürünlerini keşfedin. Güvenli ödeme ve hızlı teslimat.`;
 }
 
 /** JSON-LD payload as a safe <script> child (`<` escaped so product text cannot close the tag). */

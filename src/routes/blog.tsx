@@ -9,10 +9,10 @@ export const Route = createFileRoute("/blog")({
     const s = storeNameFromMatches(matches);
     return {
     meta: [
-      { title: `Moda Blogu | ${s}` },
-      { name: "description", content: "Sezon trendleri, stil rehberleri ve moda üzerine ilham veren yazılar." },
-      { property: "og:title", content: `Moda Blogu | ${s}` },
-      { property: "og:description", content: "Sezon trendleri, stil rehberleri ve moda üzerine ilham veren yazılar." },
+      { title: `Kurumsal Tedarik Blogu | ${s}` },
+      { name: "description", content: "Kurumsal tedarik, ofis, kırtasiye ve endüstriyel çözümler üzerine ilham veren yazılar." },
+      { property: "og:title", content: `Kurumsal Tedarik Blogu | ${s}` },
+      { property: "og:description", content: "Kurumsal tedarik, ofis, kırtasiye ve endüstriyel çözümler üzerine ilham veren yazılar." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -24,7 +24,7 @@ export const Route = createFileRoute("/blog")({
 function BlogPage() {
   const { data: posts = [], isLoading } = useQuery(blogPostsQuery);
   return <StoreLayout><div className="mx-auto max-w-[1200px] px-4 py-16">
-    <div className="mb-12 text-center"><h1 className="text-4xl font-medium md:text-[45px]">Moda Blogu</h1><p className="mt-2 text-lg text-muted-foreground">En yeni ve ilham veren yazılar</p></div>
+    <div className="mb-12 text-center"><h1 className="text-4xl font-medium md:text-[45px]">Kurumsal Tedarik Blogu</h1><p className="mt-2 text-lg text-muted-foreground">En yeni ve ilham veren yazılar</p></div>
     {isLoading && <p className="py-20 text-center text-muted-foreground">Yazılar yükleniyor…</p>}
     {!isLoading && !posts.length && <p className="py-20 text-center text-muted-foreground">Henüz yayınlanmış yazı yok.</p>}
     <div className="grid gap-10 md:grid-cols-3">{posts.map((post) => <article key={post.id}>

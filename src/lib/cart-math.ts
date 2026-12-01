@@ -8,6 +8,8 @@ export type CartLine = {
   image: string | null;
   colorName: string | null;
   size: string | null;
+  variantLabel?: string | null;
+  attributes?: Record<string, string> | null;
   price: number;
   quantity: number;
   maxStock: number;
