@@ -159,7 +159,7 @@ describe("geliver.server", () => {
     expect(calls[0]?.method).toBe("POST");
     const payload = calls[0]?.body as Record<string, unknown>;
     expect(payload).toMatchObject({
-      senderAddressID: "addr_123",
+      senderAddressID: "123e4567-e89b-12d3-a456-426614174000",
       test: false,
       distanceUnit: "cm",
       massUnit: "kg",

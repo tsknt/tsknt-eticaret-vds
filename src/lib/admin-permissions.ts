@@ -1,5 +1,5 @@
 import { redirect } from "@tanstack/react-router";
-import { normalizeAdminRole, DB_TO_UI_ROLE, UI_TO_DB_ROLE } from "./admin-roles";
+import { normalizeAdminRole } from "./admin-roles";
 
 export const STAFF_ROLES = ["admin", "order_manager", "catalog_editor"] as const;
 export type StaffRole = (typeof STAFF_ROLES)[number];
@@ -44,25 +44,37 @@ const ROLE_PERMISSIONS: Record<StaffRole, readonly AdminPermission[]> = {
   catalog_editor: ["dashboard", "catalog", "storefront", "pages"],
 };
 
+const NON_STAFF_ROLE_PATTERN = /customer|musteri|müşteri|member|kullanici|kullanıcı|guest|misafir/;
+const STAFF_ROLE_PATTERN = /admin|superadmin|super_admin|owner|operasyon|operations|operator|order|sipariş|siparis|catalog|katalog|editor|editör|yönetici|yonetici/;
+
+/** Resolves a raw role to a staff role; unknown or customer roles resolve to null. */
+function toStaffRole(raw: unknown): StaffRole | null {
+  const text = (Array.isArray(raw) ? raw.join(" ") : String(raw ?? "")).trim().toLowerCase();
+  if (!text) return null;
+  if (NON_STAFF_ROLE_PATTERN.test(text)) return null;
+  if (!STAFF_ROLE_PATTERN.test(text)) return null;
+  const normalized = normalizeAdminRole(raw);
+  if (normalized === "super_admin") return "admin";
+  if (normalized === "operations") return "order_manager";
+  return "catalog_editor";
+}
+
 export function hasStaffAccess(roles: readonly string[]) {
-  const normalized = roles.map((r) => normalizeAdminRole(r));
-  return normalized.length > 0 || STAFF_ROLES.some((role) => roles.includes(role));
+  return roles.some((role) => toStaffRole(role) !== null);
 }
 
 export function canAccessAdmin(roles: readonly unknown[], permission: AdminPermission) {
-  const normalized = roles.map((r) => normalizeAdminRole(r));
-  if (normalized.includes("super_admin")) return true;
-  return STAFF_ROLES.some((role) => {
-    const uiRole = DB_TO_UI_ROLE[role];
-    return normalized.includes(uiRole) && ROLE_PERMISSIONS[role].includes(permission);
+  return roles.some((raw) => {
+    const role = toStaffRole(raw);
+    return role !== null && ROLE_PERMISSIONS[role].includes(permission);
   });
 }
 
 export function adminHomeFor(roles: readonly string[]) {
-  const normalized = roles.map((r) => normalizeAdminRole(r));
-  if (normalized.includes("super_admin") || roles.includes("admin")) return "/admin" as const;
-  if (normalized.includes("operations")) return "/admin/siparisler" as const;
-  if (normalized.includes("catalog")) return "/admin/products" as const;
+  const staffRoles = roles.map((role) => toStaffRole(role));
+  if (staffRoles.includes("admin")) return "/admin" as const;
+  if (staffRoles.includes("order_manager")) return "/admin/siparisler" as const;
+  if (staffRoles.includes("catalog_editor")) return "/admin/products" as const;
   return "/account" as const;
 }
 
@@ -87,7 +99,7 @@ export function adminPermissionForPath(pathname: string): AdminPermission | null
 
 export function canAccessAdminPath(roles: readonly string[], pathname: string) {
   const permission = adminPermissionForPath(pathname);
-  return permission ? canAccessAdmin(roles, permission) : roles.includes("admin");
+  return permission ? canAccessAdmin(roles, permission) : roles.some((role) => toStaffRole(role) === "admin");
 }
 
 export function requireAdminPermission(roles: readonly string[], permission: AdminPermission) {

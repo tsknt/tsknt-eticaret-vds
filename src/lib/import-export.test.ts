@@ -19,7 +19,7 @@ describe("import-export", () => {
   });
   it("flags rows without SKU", () => {
     const rows = buildRows([["sku", "name", "price"], ["", "X", "5"]], { sku: 0, title: 1, price: 2 }, 0);
-    expect(rows[0]!.errors).toContain("SKU boş");
+    expect(rows[0]!.errors).toContain("Satır 2: SKU boş");
   });
   it("flattens supplier XML", () => {
     const g = parseXml("<Root><Product><Name>A</Name><Price>10</Price><Barcode>B1</Barcode></Product><Product><Name>B</Name><Price>12</Price><Barcode>B2</Barcode></Product></Root>");
