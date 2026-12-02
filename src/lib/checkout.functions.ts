@@ -26,7 +26,7 @@ const itemSchema = z
   .object({
     product_id: z.string().uuid().optional(),
     variant_id: z.string().uuid().optional(),
-    quantity: z.number().int().min(1).max(99),
+    quantity: z.number().int().min(1).max(10000),
   })
   .passthrough();
 

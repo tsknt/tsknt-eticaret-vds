@@ -122,6 +122,7 @@ function ProductPage() {
   })() : null;
   const descriptionHtml = descriptionToHtml(product.description);
   const visibleSpecs = product.specifications.filter((spec) => !isInternalSpecKey(spec.key));
+  const b2bMeta = splitProductSpecifications(product.specifications).meta;
 
   return (
     <StoreLayout>
@@ -155,7 +156,9 @@ function ProductPage() {
                 <span className={cn("border px-2 py-0.5 text-[11px] font-semibold uppercase", stock > 0 ? "border-success text-success" : "border-sale text-sale")}>{stock > 0 ? "Stokta" : "Tükendi"}</span>
               </div>
               {excerpt && <p className="mt-5 leading-relaxed text-muted-foreground">{excerpt}</p>}
-              <div className="mt-6"><VariantPicker key={product.id} product={product} detailed /></div>
+              <div className="mt-6">
+                <VariantPicker key={product.id} product={product} detailed moq={b2bMeta.moq} priceTiers={b2bMeta.priceTiers} />
+              </div>
               {settings?.whatsapp_product_button_enabled && settings.whatsapp_phone && (
                 <WhatsAppProductButton
                   phone={settings.whatsapp_phone}

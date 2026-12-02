@@ -1,6 +1,6 @@
 import { createContext, type Context, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { addLine, cartCount, cartSubtotal, lineKey, type CartLine } from "./cart-math";
+import { addLine, cartCount, cartSubtotal, lineKey, setQty as setLineQty, type CartLine } from "./cart-math";
 
 type Ctx = {
   lines: CartLine[]; count: number; subtotal: number;
@@ -30,7 +30,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const add = useCallback((l: CartLine) => { setLines((ls) => addLine(ls, l)); setDrawerOpen(true); }, []);
   const setQty = useCallback((id: string, q: number) =>
-    setLines((ls) => ls.map((l) => (lineKey(l) === id ? { ...l, quantity: Math.max(1, Math.min(q, l.maxStock)) } : l))), []);
+    setLines((ls) => ls.map((l) => (lineKey(l) === id ? setLineQty(l, q) : l))), []);
   const remove = useCallback((id: string) => setLines((ls) => ls.filter((l) => lineKey(l) !== id)), []);
   const clear = useCallback(() => setLines([]), []);
   const [userId, setUserId] = useState<string | null>(null);

@@ -8,6 +8,7 @@ import { productPriceRange, variantGroups, variantLabel, type StoreProduct } fro
 import { formatTRY } from "@/lib/format";
 import { discountPercent } from "@/lib/catalog";
 import { attributeSignature, matchesAttributes, type VariantAttributes } from "@/lib/variant-attributes";
+import { resolveB2BUnitPrice, splitProductSpecifications, type PriceTier } from "@/lib/product-meta";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -21,12 +22,15 @@ export function PriceTag({ price, compareAt, className }: { price: number; compa
   );
 }
 
-export function VariantPicker({ product, onAdded, detailed = false }: { product: StoreProduct; onAdded?: () => void; detailed?: boolean }) {
+export function VariantPicker({ product, onAdded, detailed = false, moq, priceTiers }: { product: StoreProduct; onAdded?: () => void; detailed?: boolean; moq?: number; priceTiers?: PriceTier[] }) {
   const { add, favorites, toggleFavorite } = useCart();
   const navigate = useNavigate();
   const single = !product.has_variants;
   const groups = useMemo(() => (single ? [] : variantGroups(product)), [product, single]);
   const range = useMemo(() => productPriceRange(product), [product]);
+  const b2bMeta = useMemo(() => splitProductSpecifications(product.specifications).meta, [product.specifications]);
+  const minQty = Math.max(1, Math.floor(moq ?? b2bMeta.moq));
+  const tiers = priceTiers ?? b2bMeta.priceTiers;
   const [selected, setSelected] = useState<VariantAttributes>(() => {
     const initial: VariantAttributes = {};
     for (const group of groups) {
@@ -34,7 +38,7 @@ export function VariantPicker({ product, onAdded, detailed = false }: { product:
     }
     return initial;
   });
-  const [qty, setQty] = useState(1);
+  const [qty, setQty] = useState(() => Math.max(1, minQty));
 
   const allSelected = groups.every((group) => Boolean(selected[group.key]));
 
@@ -45,15 +49,20 @@ export function VariantPicker({ product, onAdded, detailed = false }: { product:
     return product.variants.find((item) => matchesAttributes(item.attributes, selected)) ?? null;
   }, [single, groups.length, product.variants, allSelected, selected]);
 
-  const price = single
+  const basePrice = single
     ? product.base_price
     : variant
       ? variant.price_override ?? product.base_price
       : range?.min ?? product.base_price;
+  const price = resolveB2BUnitPrice(basePrice, qty, tiers);
+  const activeTierMinQty = tiers.reduce<number | null>(
+    (best, tier) => (qty >= tier.minQty && (best === null || tier.minQty > best) ? tier.minQty : best),
+    null,
+  );
   const compareAt = single ? product.compare_at_price : variant ? variant.compare_at_price ?? product.compare_at_price : product.compare_at_price;
   const stock = single ? product.stock_quantity : variant?.stock_quantity ?? 0;
   const known = single || Boolean(variant);
-  const purchasable = single ? stock > 0 : Boolean(variant?.is_active) && stock > 0;
+  const purchasable = (single ? stock > 0 : Boolean(variant?.is_active) && stock > 0) && stock >= minQty;
   const resolved = single || groups.length === 0 || allSelected;
   const disabled = resolved && !purchasable;
   const label = product.option_label || "Seçenek";
@@ -71,7 +80,8 @@ export function VariantPicker({ product, onAdded, detailed = false }: { product:
     if (single) {
       if (stock < 1) { toast.error("Bu ürün tükendi"); return false; }
       add({ variantId: null, productId: product.id, slug: product.slug, title: product.title, image: product.images[0] ?? null,
-        colorName: null, size: null, price, quantity: qty, maxStock: stock, categoryId: product.category_id });
+        colorName: null, size: null, price, basePrice, moq: minQty, priceTiers: tiers,
+        quantity: qty, maxStock: stock, categoryId: product.category_id });
       trackAddToCart(analyticsProduct, qty);
       onAdded?.();
       return true;
@@ -88,7 +98,8 @@ export function VariantPicker({ product, onAdded, detailed = false }: { product:
       image: variant.image_url ?? product.images[0] ?? null,
       colorName: variant.color_name, size: variant.size,
       variantLabel: variantLabel(variant), attributes: variant.attributes,
-      price, quantity: qty, maxStock: stock, categoryId: product.category_id,
+      price, basePrice, moq: minQty, priceTiers: tiers,
+      quantity: qty, maxStock: stock, categoryId: product.category_id,
     });
     trackAddToCart({ ...analyticsProduct, id: `${analyticsProduct.id}_${attributeSignature(variant.attributes)}` }, qty);
     onAdded?.();
@@ -99,6 +110,22 @@ export function VariantPicker({ product, onAdded, detailed = false }: { product:
   return (
     <div className="space-y-6">
       <PriceTag price={price} compareAt={compareAt} className="text-2xl" />
+      {tiers.length > 0 && (
+        <div className="border text-sm">
+          <p className="border-b bg-stone px-3 py-2 text-xs font-semibold uppercase tracking-wide">Toptan kademeli fiyatlar</p>
+          <ul className="divide-y">
+            {tiers.map((tier) => (
+              <li
+                key={tier.minQty}
+                className={cn("flex items-center justify-between px-3 py-1.5", activeTierMinQty === tier.minQty && "bg-accent/60 font-medium")}
+              >
+                <span>{tier.minQty}+ adet</span>
+                <span>{formatTRY(resolveB2BUnitPrice(basePrice, tier.minQty, tiers))} / adet</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {!single && groups.map((group) => (
         <div key={group.key}>
           <p className="mb-3 text-sm">
@@ -113,7 +140,7 @@ export function VariantPicker({ product, onAdded, detailed = false }: { product:
                   key={value}
                   type="button"
                   disabled={state === "missing"}
-                  onClick={() => { setSelected((current) => ({ ...current, [group.key]: value })); setQty(1); }}
+                  onClick={() => { setSelected((current) => ({ ...current, [group.key]: value })); setQty(Math.max(1, minQty)); }}
                   className={cn(
                     "min-w-12 border px-3 py-2.5 text-sm font-medium transition",
                     active ? "border-foreground bg-foreground text-background" : "hover:border-foreground",
@@ -157,9 +184,9 @@ export function VariantPicker({ product, onAdded, detailed = false }: { product:
         {detailed && <p className="mb-2 text-sm font-medium">Adet</p>}
         <div className="flex gap-3">
           <div className="flex items-center border">
-            <button type="button" aria-label="Azalt" className="px-3.5 py-3" onClick={() => setQty((q) => Math.max(1, q - 1))}><Minus className="h-4 w-4" /></button>
+            <button type="button" aria-label="Azalt" className="px-3.5 py-3 disabled:opacity-30" disabled={qty <= minQty} onClick={() => setQty((q) => Math.max(minQty, q - 1))}><Minus className="h-4 w-4" /></button>
             <span className="w-8 text-center">{qty}</span>
-            <button type="button" aria-label="Artır" className="px-3.5 py-3" onClick={() => setQty((q) => Math.min(Math.max(stock, 1), q + 1))}><Plus className="h-4 w-4" /></button>
+            <button type="button" aria-label="Artır" className="px-3.5 py-3 disabled:opacity-30" disabled={qty >= stock} onClick={() => setQty((q) => Math.max(minQty, Math.min(stock, q + 1)))}><Plus className="h-4 w-4" /></button>
           </div>
           <Button type="button" variant={detailed ? "outline" : "default"} onClick={addToCart} disabled={disabled}
             className={cn("h-auto flex-1 rounded-none text-sm font-semibold", detailed ? "border-foreground" : "uppercase tracking-wider")}>
@@ -171,6 +198,9 @@ export function VariantPicker({ product, onAdded, detailed = false }: { product:
             </button>
           )}
         </div>
+        {minQty > 1 && (
+          <p className="mt-2 text-xs font-medium text-muted-foreground">Minimum sipariş adedi: {minQty} adet</p>
+        )}
         {detailed && (
           <Button type="button" disabled={disabled} onClick={() => { if (addToCart()) navigate({ to: "/checkout", search: {} }); }}
             className="mt-3 h-12 w-full rounded-none text-sm font-semibold">{disabled ? "Stokta Yok" : "Hemen Satın Al"}</Button>

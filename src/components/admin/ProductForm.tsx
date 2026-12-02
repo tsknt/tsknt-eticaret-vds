@@ -289,6 +289,22 @@ export function ProductForm({ productId }: { productId?: string }) {
       toast.error("Ürün adı gerekli");
       return;
     }
+    if (!Number.isFinite(meta.moq) || meta.moq < 1 || meta.moq > 100000) {
+      toast.error("Minimum sipariş adedi 1 ile 100000 arasında olmalı");
+      return;
+    }
+    for (const tier of meta.priceTiers) {
+      if (!Number.isFinite(tier.minQty) || tier.minQty < 2) {
+        toast.error("Kademe minimum adedi en az 2 olmalı");
+        return;
+      }
+      const hasFixed = tier.unitPrice !== null && Number.isFinite(tier.unitPrice) && tier.unitPrice > 0;
+      const hasPercent = Number.isFinite(tier.discountPercent) && tier.discountPercent > 0 && tier.discountPercent <= 100;
+      if (!hasFixed && !hasPercent) {
+        toast.error("Her kademe için geçerli birim fiyat veya indirim yüzdesi girin");
+        return;
+      }
+    }
     setSaving(true);
     try {
       const payload = {
@@ -598,6 +614,148 @@ export function ProductForm({ productId }: { productId?: string }) {
               </Card>
             </div>
           </div>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="font-display">B2B Toptan Alım & Kademeli Fiyat</CardTitle>
+              <CardDescription>Minimum sipariş adedi ve miktara göre birim fiyat kademeleri.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              <div className="max-w-xs space-y-2">
+                <Label htmlFor="p-moq">Minimum Sipariş Adedi (MOQ)</Label>
+                <Input
+                  id="p-moq"
+                  type="number"
+                  min={1}
+                  max={100000}
+                  step={1}
+                  value={meta.moq}
+                  onChange={(e) =>
+                    setMeta((m) => ({
+                      ...m,
+                      moq: Math.min(100000, Math.max(1, Math.floor(Number(e.target.value) || 1))),
+                    }))
+                  }
+                />
+                <p className="text-xs text-muted-foreground">Varsayılan 1. Müşteri bu adedin altında sipariş veremez.</p>
+              </div>
+
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <Label>Miktar Bazlı Kademeli Fiyatlar</Label>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      setMeta((m) => {
+                        const last = m.priceTiers[m.priceTiers.length - 1];
+                        return {
+                          ...m,
+                          priceTiers: [
+                            ...m.priceTiers,
+                            { minQty: (last?.minQty ?? 1) + 1, unitPrice: null, discountPercent: 5 },
+                          ],
+                        };
+                      })
+                    }
+                  >
+                    <Plus className="mr-1 h-4 w-4" /> Kademe Ekle
+                  </Button>
+                </div>
+                {!meta.priceTiers.length && (
+                  <p className="text-xs text-muted-foreground">Henüz kademe eklenmedi.</p>
+                )}
+                {meta.priceTiers.map((tier, index) => {
+                  const fixed = tier.unitPrice !== null;
+                  return (
+                    <div key={index} className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[120px_1fr_1fr_40px] sm:items-end">
+                      <div className="space-y-1">
+                        <Label htmlFor={`tier-min-${index}`}>Min. Adet</Label>
+                        <Input
+                          id={`tier-min-${index}`}
+                          type="number"
+                          min={2}
+                          step={1}
+                          value={tier.minQty}
+                          onChange={(e) =>
+                            setMeta((m) => ({
+                              ...m,
+                              priceTiers: m.priceTiers.map((t, k) =>
+                                k === index ? { ...t, minQty: Math.max(2, Math.floor(Number(e.target.value) || 2)) } : t,
+                              ),
+                            }))
+                          }
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label>İndirim Tipi</Label>
+                        <Select
+                          value={fixed ? "fixed" : "percent"}
+                          onValueChange={(v) =>
+                            setMeta((m) => ({
+                              ...m,
+                              priceTiers: m.priceTiers.map((t, k) =>
+                                k !== index
+                                  ? t
+                                  : v === "fixed"
+                                    ? {
+                                        ...t,
+                                        unitPrice: t.unitPrice ?? (Number(basics.base_price || 0) || 1),
+                                        discountPercent: 0,
+                                      }
+                                    : { ...t, unitPrice: null, discountPercent: t.discountPercent > 0 ? t.discountPercent : 5 },
+                              ),
+                            }))
+                          }
+                        >
+                          <SelectTrigger><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="percent">Yüzde İndirim (%)</SelectItem>
+                            <SelectItem value="fixed">Sabit Birim Fiyat (₺)</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor={`tier-value-${index}`}>{fixed ? "Birim Fiyat (₺)" : "İndirim (%)"}</Label>
+                        <Input
+                          id={`tier-value-${index}`}
+                          type="number"
+                          min={0.01}
+                          step="0.01"
+                          value={fixed ? (tier.unitPrice ?? "") : tier.discountPercent}
+                          onChange={(e) => {
+                            const n = Number(e.target.value);
+                            setMeta((m) => ({
+                              ...m,
+                              priceTiers: m.priceTiers.map((t, k) =>
+                                k !== index
+                                  ? t
+                                  : fixed
+                                    ? { ...t, unitPrice: Number.isFinite(n) ? n : null }
+                                    : { ...t, discountPercent: Math.min(100, Math.max(0, Number.isFinite(n) ? n : 0)) },
+                              ),
+                            }));
+                          }}
+                        />
+                      </div>
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        aria-label="Kademeyi sil"
+                        onClick={() =>
+                          setMeta((m) => ({ ...m, priceTiers: m.priceTiers.filter((_, k) => k !== index) }))
+                        }
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+            </CardContent>
+          </Card>
         </TabsContent>
 
         <TabsContent value="varyant" className="space-y-6">

@@ -1,3 +1,5 @@
+import { resolveB2BUnitPrice, type PriceTier } from "@/lib/product-meta";
+
 export const SHIPPING_FEE = 79.9;
 
 export type CartLine = {
@@ -15,6 +17,12 @@ export type CartLine = {
   maxStock: number;
   categoryId?: string | null;
   brand?: string | null;
+  /** Catalogue price before B2B tiering; legacy localStorage rows fall back to `price`. */
+  basePrice?: number;
+  /** Minimum order quantity for this product. */
+  moq?: number;
+  /** Quantity based wholesale prices. */
+  priceTiers?: PriceTier[];
 };
 
 export const cartSubtotal = (lines: CartLine[]) =>
@@ -37,12 +45,41 @@ export const orderItem = (l: CartLine) =>
     ? { variant_id: l.variantId, quantity: l.quantity }
     : { product_id: l.productId, quantity: l.quantity };
 
+/** Keeps a line quantity inside its MOQ and stock limits. */
+export function clampLineQuantity(line: CartLine, quantity: number): number {
+  const moq = Math.max(1, Math.floor(line.moq ?? 1));
+  const max = Math.max(0, Math.floor(line.maxStock));
+  const next = Math.floor(quantity);
+  return Math.min(max, Math.max(moq, Number.isFinite(next) ? next : moq));
+}
+
+/** Updates quantity and re-applies the B2B tier price for the new quantity. */
+export function setQty(line: CartLine, quantity: number): CartLine {
+  const nextQuantity = clampLineQuantity(line, quantity);
+  const basePrice = line.basePrice ?? line.price;
+  const price =
+    line.priceTiers && line.priceTiers.length
+      ? resolveB2BUnitPrice(basePrice, nextQuantity, line.priceTiers)
+      : line.price;
+  return { ...line, quantity: nextQuantity, price };
+}
+
 export function addLine(lines: CartLine[], line: CartLine): CartLine[] {
   const k = lineKey(line);
   const found = lines.find((l) => lineKey(l) === k);
-  if (!found) return [...lines, { ...line, quantity: Math.min(line.quantity, line.maxStock) }];
+  if (!found) return [...lines, setQty(line, line.quantity)];
   return lines.map((l) =>
-    lineKey(l) === k ? { ...l, quantity: Math.min(l.quantity + line.quantity, line.maxStock) } : l,
+    lineKey(l) === k
+      ? setQty(
+          {
+            ...l,
+            basePrice: l.basePrice ?? line.basePrice,
+            moq: line.moq ?? l.moq,
+            priceTiers: line.priceTiers ?? l.priceTiers,
+          },
+          l.quantity + line.quantity,
+        )
+      : l,
   );
 }
 

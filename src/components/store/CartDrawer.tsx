@@ -92,11 +92,20 @@ export function CartDrawer() {
                       {l.variantLabel ?? [l.colorName, l.size].filter(Boolean).join(" / ")}
                     </p>
                     <p className="mt-1 text-sm font-semibold">{formatTRY(l.price)}</p>
+                    {l.basePrice != null && l.price < l.basePrice && (
+                      <p className="text-[11px] text-sale">
+                        Toptan birim fiyat · Liste: <span className="line-through">{formatTRY(l.basePrice)}</span>
+                      </p>
+                    )}
+                    {(l.moq ?? 1) > 1 && (
+                      <p className="text-[11px] text-muted-foreground">Minimum sipariş: {l.moq} adet</p>
+                    )}
                     <div className="mt-auto flex items-center justify-between">
                       <div className="flex items-center border">
                         <button
                           aria-label="Azalt"
-                          className="p-2"
+                          className="p-2 disabled:opacity-30"
+                          disabled={l.quantity <= (l.moq ?? 1)}
                           onClick={() => setQty(lineKey(l), l.quantity - 1)}
                         >
                           <Minus className="h-3 w-3" />

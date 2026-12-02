@@ -768,6 +768,15 @@ function CheckoutPage() {
                   <p className="text-xs text-muted-foreground">
                     {l.variantLabel ?? [l.colorName, l.size].filter(Boolean).join(" / ")}
                   </p>
+                  {l.basePrice != null && l.price < l.basePrice && (
+                    <p className="text-xs text-sale">
+                      Toptan birim: {formatTRY(l.price)} · Liste:{" "}
+                      <span className="line-through">{formatTRY(l.basePrice)}</span>
+                    </p>
+                  )}
+                  {(l.moq ?? 1) > 1 && (
+                    <p className="text-xs text-muted-foreground">Minimum sipariş: {l.moq} adet</p>
+                  )}
                 </div>
                 <p className="text-sm font-medium">{formatTRY(l.price * l.quantity)}</p>
               </li>
