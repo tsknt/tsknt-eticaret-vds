@@ -7,6 +7,7 @@ import type { Json, Tables } from "@/integrations/supabase/types";
 import { normalizeHomepage } from "@/lib/homepage";
 import { AdminPageHeader } from "@/components/admin/ComingSoon";
 import { ImageUploadField } from "@/components/admin/ImageUploadField";
+import { EmailTemplatesPanel } from "@/components/admin/EmailTemplatesPanel";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -32,8 +33,32 @@ import { normalizeEmailProvider, type EmailProvider } from "@/lib/email";
 import { sendTestEmail } from "@/lib/email.functions";
 import { sendTestWhatsApp } from "@/lib/whatsapp.server";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 type StoreRow = Tables<"store_settings">;
+type CarrierRow = Tables<"shipping_carriers">;
+
+type CarrierForm = {
+  code: string;
+  name: string;
+  api_code: string;
+  fixed_fee: string;
+  free_shipping_threshold: string;
+  is_active: boolean;
+  is_default: boolean;
+};
+
+function toCarrierForm(c: CarrierRow): CarrierForm {
+  return {
+    code: c.code,
+    name: c.name,
+    api_code: c.api_code ?? "",
+    fixed_fee: String(c.fixed_fee ?? 0),
+    free_shipping_threshold: String(c.free_shipping_threshold ?? 0),
+    is_active: c.is_active,
+    is_default: c.is_default,
+  };
+}
 
 function formatError(err: unknown): string {
   if (err && typeof err === "object" && "message" in err) return String((err as { message?: unknown }).message);
@@ -719,6 +744,14 @@ function SettingsPage() {
             </CardContent>
           </Card>
 
+          <Card>
+            <CardHeader>
+              <CardTitle>Kargo Firmaları & Ücretler</CardTitle>
+              <CardDescription>Diğer kargo firmaları, manuel sabit ücret, ücretsiz kargo barajı ve varsayılan firma.</CardDescription>
+            </CardHeader>
+            <CarrierPanel />
+          </Card>
+
           <SaveBar onSave={() => saveStore.mutate()} disabled={saveDisabled} pending={saveStore.isPending} />
         </TabsContent>
 
@@ -771,6 +804,10 @@ function SettingsPage() {
               </div>
             </CardContent>
           </Card>
+
+          <div className="mt-2">
+            <EmailTemplatesPanel />
+          </div>
 
           <SaveBar onSave={() => saveStore.mutate()} disabled={saveDisabled} pending={saveStore.isPending} />
         </TabsContent>
@@ -873,5 +910,99 @@ function Toggle({ label, hint, checked, onChange }: { label: string; hint?: stri
       </span>
       <Switch checked={checked} onCheckedChange={onChange} />
     </label>
+  );
+}
+
+function CarrierPanel() {
+  const qc = useQueryClient();
+  const { data: rows = [], isLoading, error: queryError } = useQuery({
+    queryKey: ["admin", "shipping-carriers"],
+    queryFn: async (): Promise<CarrierRow[]> => {
+      const { data, error } = await supabase.from("shipping_carriers").select("*").order("sort_order");
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  const [forms, setForms] = useState<CarrierForm[]>([]);
+  useEffect(() => {
+    setForms(rows.map(toCarrierForm));
+  }, [rows]);
+  const update = (code: string, patch: Partial<CarrierForm>) =>
+    setForms((list) => list.map((c) => (c.code === code ? { ...c, ...patch } : c)));
+
+  const save = useMutation({
+    mutationFn: async () => {
+      const parsed = forms.map((c) => {
+        const fee = money(c.fixed_fee);
+        const threshold = money(c.free_shipping_threshold);
+        if (fee === null) throw new Error(`${c.name}: sabit kargo ücreti geçersiz`);
+        if (threshold === null) throw new Error(`${c.name}: ücretsiz kargo barajı geçersiz`);
+        if (c.is_default && !c.is_active) throw new Error("Varsayılan kargo firması pasif yapılamaz");
+        return {
+          code: c.code,
+          payload: {
+            name: c.name,
+            api_code: c.api_code.trim(),
+            fixed_fee: fee,
+            free_shipping_threshold: threshold,
+            is_active: c.is_active,
+            is_default: c.is_default,
+          },
+        };
+      });
+      if (!parsed.some((p) => p.payload.is_default)) throw new Error("Bir varsayılan kargo firması seçin");
+      const ordered = [...parsed.filter((p) => !p.payload.is_default), ...parsed.filter((p) => p.payload.is_default)];
+      for (const p of ordered) {
+        const { error } = await supabase.from("shipping_carriers").update(p.payload).eq("code", p.code);
+        if (error) throw error;
+      }
+    },
+    onSuccess: async () => {
+      toast.success("Kargo firmaları ve ücretleri kaydedildi");
+      await qc.invalidateQueries({ queryKey: ["admin", "shipping-carriers"] });
+      await qc.invalidateQueries({ queryKey: adminSettingsQuery.queryKey });
+      await qc.invalidateQueries({ queryKey: ["store"] });
+    },
+    onError: (e: unknown) => toast.error(formatError(e)),
+  });
+
+  if (isLoading) return <p className="p-6 text-sm text-muted-foreground">Kargo firmaları yükleniyor…</p>;
+  if (queryError) return <p className="p-6 text-sm text-destructive">Kargo firmaları yüklenemedi: {formatError(queryError)}</p>;
+  return (
+    <CardContent className="space-y-4 p-6">
+      <p className="text-xs leading-5 text-muted-foreground">Varsayılan firmanın sabit ücret ve ücretsiz kargo barajı vitrin ve ödeme hesabında uygulanır. Anlaşma/API kodları yalnızca yöneticiye görünür.</p>
+      <div className="overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Varsayılan</TableHead><TableHead>Firma</TableHead><TableHead>Anlaşma / API kodu</TableHead>
+              <TableHead>Sabit ücret (TL)</TableHead><TableHead>Ücretsiz kargo barajı (TL)</TableHead><TableHead>Aktif</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {forms.map((c) => (
+              <TableRow key={c.code}>
+                <TableCell>
+                  <input type="radio" name="default-carrier" aria-label={`${c.name} varsayılan`} checked={c.is_default}
+                    onChange={() => setForms((list) => list.map((x) => ({ ...x, is_default: x.code === c.code, is_active: x.code === c.code ? true : x.is_active })))} />
+                </TableCell>
+                <TableCell className="font-medium">{c.name}</TableCell>
+                <TableCell><Input aria-label={`${c.name} anlaşma kodu`} value={c.api_code} onChange={(e) => update(c.code, { api_code: e.target.value })} className="h-9 w-40 font-mono" /></TableCell>
+                <TableCell><Input aria-label={`${c.name} sabit ücret`} inputMode="decimal" value={c.fixed_fee} onChange={(e) => update(c.code, { fixed_fee: e.target.value })} className="h-9 w-28" /></TableCell>
+                <TableCell><Input aria-label={`${c.name} ücretsiz kargo barajı`} inputMode="decimal" value={c.free_shipping_threshold} onChange={(e) => update(c.code, { free_shipping_threshold: e.target.value })} className="h-9 w-32" /></TableCell>
+                <TableCell>
+                  <Switch aria-label={`${c.name} aktif`} checked={c.is_active} disabled={c.is_default} onCheckedChange={(v) => update(c.code, { is_active: v })} />
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+      <p className="text-xs text-muted-foreground">Desteklenen firmalar: {CARGO_CARRIERS.map((c) => c.name).join(", ")}.</p>
+      <Button type="button" variant="outline" onClick={() => save.mutate()} disabled={save.isPending || !forms.length}>
+        {save.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+        Kargo firmalarını kaydet
+      </Button>
+    </CardContent>
   );
 }
