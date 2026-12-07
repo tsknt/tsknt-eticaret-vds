@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+﻿import type { ReactNode } from "react";
 import type { NavigationNode } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
@@ -14,6 +14,11 @@ export function MenuLink({
   onClick?: () => void;
 }) {
   const external = /^https?:\/\//i.test(item.url);
+  const visibleBadge =
+    item.badge_text && !/kategori\s*mega/i.test(item.badge_text)
+      ? item.badge_text
+      : null;
+
   return (
     <a
       href={item.url}
@@ -30,9 +35,9 @@ export function MenuLink({
       className={cn("inline-flex items-center gap-2", className)}
     >
       {children ?? item.title}
-      {item.badge_text && (
+      {visibleBadge && (
         <span className="rounded-sm bg-sale px-1.5 py-0.5 text-[9px] font-semibold uppercase leading-none text-sale-foreground">
-          {item.badge_text}
+          {visibleBadge}
         </span>
       )}
     </a>

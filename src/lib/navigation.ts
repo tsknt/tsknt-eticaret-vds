@@ -1,6 +1,8 @@
-import type { Tables } from "@/integrations/supabase/types";
+﻿import type { Tables } from "@/integrations/supabase/types";
 
-export type NavigationMenu = Tables<"navigation_menus">;
+export type NavigationMenu = Tables<"navigation_menus"> & {
+  menu_type?: string | null;
+};
 export type NavigationNode = NavigationMenu & { children: NavigationNode[] };
 
 /** Builds the three-level menu tree and keeps orphaned records out of public navigation. */

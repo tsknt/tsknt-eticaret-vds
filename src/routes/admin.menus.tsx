@@ -1,8 +1,8 @@
-import { storeNameFromMatches } from "@/lib/store-head";
+﻿import { storeNameFromMatches } from "@/lib/store-head";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CornerDownRight, Image, Pencil, Plus, Trash2 } from "lucide-react";
+import { CornerDownRight, FolderTree, Image, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { AdminPageHeader } from "@/components/admin/ComingSoon";
@@ -58,27 +58,30 @@ export const Route = createFileRoute("/admin/menus")({
   head: ({ matches }) => {
     const s = storeNameFromMatches(matches);
     return {
-    meta: [
-      { title: `Menü Yönetimi — ${s}` },
-      {
-        name: "description",
-        content:
-          "Header ve footer menülerini, mega menü bağlantılarını ve kampanya görsellerini yönetin.",
-      },
-      { property: "og:title", content: `Menü Yönetimi — ${s}` },
-      {
-        property: "og:description",
-        content: "Mağaza navigasyonunu ve üç seviyeli mega menüleri yönetin.",
-      },
-      { name: "robots", content: "noindex" },
-    ],
+      meta: [
+        { title: `Menü Yönetimi — ${s}` },
+        {
+          name: "description",
+          content:
+            "Header ve footer menülerini, mega menü bağlantılarını ve kampanya görsellerini yönetin.",
+        },
+        { property: "og:title", content: `Menü Yönetimi — ${s}` },
+        {
+          property: "og:description",
+          content: "Mağaza navigasyonunu ve üç seviyeli mega menüleri yönetin.",
+        },
+        { name: "robots", content: "noindex" },
+      ],
     };
   },
 });
 
 type Location = "header" | "footer";
+type MenuType = "link" | "categories";
+
 type MenuForm = {
   menu_location: Location;
+  menu_type: MenuType;
   title: string;
   url: string;
   parent_id: string | null;
@@ -87,8 +90,10 @@ type MenuForm = {
   sort_order: number;
   is_active: boolean;
 };
+
 const emptyForm = (location: Location): MenuForm => ({
   menu_location: location,
+  menu_type: "link",
   title: "",
   url: "/",
   parent_id: null,
@@ -111,7 +116,7 @@ function MenusPage() {
         .select("*")
         .order("sort_order");
       if (error) throw error;
-      return data;
+      return data as NavigationMenu[];
     },
   });
   const locationItems = useMemo(
@@ -141,15 +146,21 @@ function MenusPage() {
       const form = editing.form;
       if (!form.title.trim()) throw new Error("Menü başlığı zorunlu");
       if (!form.url.trim()) throw new Error("Bağlantı adresi zorunlu");
+      const cleanBadge = form.badge_text.trim();
       const payload = {
-        ...form,
+        menu_location: form.menu_location,
+        menu_type: form.menu_type,
         title: form.title.trim(),
         url: form.url.trim(),
-        badge_text: form.badge_text.trim() || null,
+        parent_id: form.parent_id,
+        image_url: form.image_url,
+        badge_text: cleanBadge && !/kategori\s*mega/i.test(cleanBadge) ? cleanBadge : null,
+        sort_order: form.sort_order,
+        is_active: form.is_active,
       };
       const result = editing.id
-        ? await supabase.from("navigation_menus").update(payload).eq("id", editing.id)
-        : await supabase.from("navigation_menus").insert(payload);
+        ? await (supabase.from("navigation_menus") as any).update(payload).eq("id", editing.id)
+        : await (supabase.from("navigation_menus") as any).insert(payload);
       if (result.error) throw result.error;
     },
     onSuccess: () => {
@@ -182,15 +193,21 @@ function MenusPage() {
     });
   }
   function openEdit(item: NavigationMenu) {
+    const isCatMega =
+      item.menu_type === "categories" ||
+      Boolean(item.badge_text && /kategori\s*mega/i.test(item.badge_text));
+    const cleanBadge =
+      item.badge_text && !/kategori\s*mega/i.test(item.badge_text) ? item.badge_text : "";
     setEditing({
       id: item.id,
       form: {
         menu_location: item.menu_location as Location,
+        menu_type: isCatMega ? "categories" : "link",
         title: item.title,
         url: item.url,
         parent_id: item.parent_id,
         image_url: item.image_url,
-        badge_text: item.badge_text ?? "",
+        badge_text: cleanBadge,
         sort_order: item.sort_order,
         is_active: item.is_active,
       },
@@ -220,7 +237,7 @@ function MenusPage() {
             <TableRow>
               <TableHead>Menü</TableHead>
               <TableHead>Bağlantı</TableHead>
-              <TableHead>Rozet / Mega Tür</TableHead>
+              <TableHead>Davranış / Rozet</TableHead>
               <TableHead>Görsel</TableHead>
               <TableHead className="text-center">Sıra</TableHead>
               <TableHead>Durum</TableHead>
@@ -242,73 +259,90 @@ function MenusPage() {
                 </TableCell>
               </TableRow>
             )}
-            {rows.map(({ node, depth }) => (
-              <TableRow key={node.id}>
-                <TableCell>
-                  <div
-                    className="flex min-w-48 items-center gap-2 font-medium"
-                    style={{ paddingLeft: depth * 24 }}
-                  >
-                    {depth > 0 && (
-                      <CornerDownRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+            {rows.map(({ node, depth }) => {
+              const isCatMega =
+                node.menu_type === "categories" ||
+                Boolean(node.badge_text && /kategori\s*mega/i.test(node.badge_text));
+              const cleanBadge =
+                node.badge_text && !/kategori\s*mega/i.test(node.badge_text)
+                  ? node.badge_text
+                  : null;
+              return (
+                <TableRow key={node.id}>
+                  <TableCell>
+                    <div
+                      className="flex min-w-48 items-center gap-2 font-medium"
+                      style={{ paddingLeft: depth * 24 }}
+                    >
+                      {depth > 0 && (
+                        <CornerDownRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      )}
+                      <span>{node.title}</span>
+                      <span className="text-xs text-muted-foreground">{depth + 1}. seviye</span>
+                    </div>
+                  </TableCell>
+                  <TableCell className="max-w-52 truncate font-mono text-xs text-muted-foreground">
+                    {node.url}
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {isCatMega && (
+                        <Badge variant="outline" className="gap-1">
+                          <FolderTree className="h-3 w-3" /> Kategori Ağacı
+                        </Badge>
+                      )}
+                      {cleanBadge && <Badge variant="secondary">{cleanBadge}</Badge>}
+                      {!isCatMega && !cleanBadge && "—"}
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    {node.image_url ? (
+                      <Image className="h-4 w-4" aria-label="Kampanya görseli var" />
+                    ) : (
+                      "—"
                     )}
-                    <span>{node.title}</span>
-                    <span className="text-xs text-muted-foreground">{depth + 1}. seviye</span>
-                  </div>
-                </TableCell>
-                <TableCell className="max-w-52 truncate font-mono text-xs text-muted-foreground">
-                  {node.url}
-                </TableCell>
-                <TableCell>
-                  {node.badge_text ? <Badge variant="secondary">{node.badge_text}</Badge> : "—"}
-                </TableCell>
-                <TableCell>
-                  {node.image_url ? (
-                    <Image className="h-4 w-4" aria-label="Kampanya görseli var" />
-                  ) : (
-                    "—"
-                  )}
-                </TableCell>
-                <TableCell className="text-center">{node.sort_order}</TableCell>
-                <TableCell>
-                  {node.is_active ? (
-                    <Badge variant="secondary">Aktif</Badge>
-                  ) : (
-                    <Badge variant="outline">Pasif</Badge>
-                  )}
-                </TableCell>
-                <TableCell>
-                  <div className="flex justify-end gap-1">
-                    {depth < 2 && (
+                  </TableCell>
+                  <TableCell className="text-center">{node.sort_order}</TableCell>
+                  <TableCell>
+                    {node.is_active ? (
+                      <Badge variant="secondary">Aktif</Badge>
+                    ) : (
+                      <Badge variant="outline">Pasif</Badge>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex justify-end gap-1">
+                      {depth < 2 && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`${node.title} alt menü ekle`}
+                          onClick={() => openNew(node)}
+                        >
+                          <Plus />
+                        </Button>
+                      )}
                       <Button
                         variant="ghost"
                         size="icon"
-                        aria-label={`${node.title} alt menü ekle`}
-                        onClick={() => openNew(node)}
+                        aria-label={`${node.title} düzenle`}
+                        onClick={() => openEdit(node)}
                       >
-                        <Plus />
+                        <Pencil />
                       </Button>
-                    )}
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`${node.title} düzenle`}
-                      onClick={() => openEdit(node)}
-                    >
-                      <Pencil />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`${node.title} sil`}
-                      onClick={() => setToDelete(node)}
-                    >
-                      <Trash2 className="text-destructive" />
-                    </Button>
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`${node.title} sil`}
+                        onClick={() => setToDelete(node)}
+                      >
+                        <Trash2 className="text-destructive" />
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       </Card>
@@ -386,17 +420,28 @@ function MenusPage() {
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label>Menü Türü / Mega Menü</Label>
+                  <Label>Menü Davranışı</Label>
                   <Select
-                    value={editing.form.badge_text === "Kategori Mega Menü" ? "mega_categories" : "normal"}
-                    onValueChange={(val) => set({ badge_text: val === "mega_categories" ? "Kategori Mega Menü" : "" })}
+                    value={editing.form.menu_type}
+                    onValueChange={(val) => set({ menu_type: val as MenuType })}
                   >
-                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="normal">Standart Bağlantı / Özel Menü</SelectItem>
-                      <SelectItem value="mega_categories">Kategori Ağacı Mega Menüsü</SelectItem>
+                      <SelectItem value="link">Standart Bağlantı / Özel Alt Menü</SelectItem>
+                      <SelectItem value="categories">Dinamik Kategori Ağacı (Mega Menü)</SelectItem>
                     </SelectContent>
                   </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="menu-badge">Vitrin Rozeti (İsteğe Bağlı)</Label>
+                  <Input
+                    id="menu-badge"
+                    value={editing.form.badge_text}
+                    onChange={(event) => set({ badge_text: event.target.value })}
+                    placeholder="Örn: Yeni, İndirim (boş bırakılabilir)"
+                  />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="menu-sort">Sıra Numarası</Label>
