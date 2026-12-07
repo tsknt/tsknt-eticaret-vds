@@ -300,3 +300,66 @@ export const deleteAdminUser = createServerFn({ method: "POST" })
 
     return { ok: true };
   });
+
+const legacyUpsertSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(6),
+  fullName: z.string().min(1),
+  role: z.string(),
+});
+
+export const upsertAdminUser = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => legacyUpsertSchema.parse(d))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context);
+
+    const dbRole = ["super_admin", "admin"].includes(data.role)
+      ? "admin"
+      : ["operations", "order_manager"].includes(data.role)
+        ? "order_manager"
+        : ["catalog", "catalog_editor"].includes(data.role)
+          ? "catalog_editor"
+          : data.role === "b2b"
+            ? "b2b"
+            : "customer";
+
+    const { data: existingUsers } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+    const existing = existingUsers?.users.find((u) => u.email?.toLowerCase() === data.email.toLowerCase());
+
+    let userId = existing?.id;
+
+    if (existing) {
+      const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(existing.id, {
+        password: data.password,
+        user_metadata: { full_name: data.fullName },
+      });
+      if (updateError) throw updateError;
+    } else {
+      const { data: created, error: createError } = await supabaseAdmin.auth.admin.createUser({
+        email: data.email,
+        password: data.password,
+        email_confirm: true,
+        user_metadata: { full_name: data.fullName },
+      });
+      if (createError) throw createError;
+      if (!created.user) throw new Error("Kullanıcı oluşturulamadı");
+      userId = created.user.id;
+    }
+
+    await (supabaseAdmin as any).from("profiles").upsert({
+      id: userId,
+      email: data.email.trim(),
+      full_name: data.fullName.trim(),
+      updated_at: new Date().toISOString(),
+    });
+
+    await supabaseAdmin.from("user_roles").delete().eq("user_id", userId!);
+    const { error: roleError } = await supabaseAdmin.from("user_roles").insert({
+      user_id: userId!,
+      role: dbRole as any,
+    });
+    if (roleError) throw roleError;
+
+    return { ok: true, userId };
+  });
