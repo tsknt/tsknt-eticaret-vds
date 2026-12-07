@@ -1,8 +1,9 @@
-import { Link } from "@tanstack/react-router";
+﻿import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Eye, Heart, SlidersHorizontal, ShoppingBag } from "lucide-react";
 import { useCart } from "@/lib/cart";
 import { productPriceRange, uniqueColors, uniqueSizes, useStoreSettings, type StoreProduct } from "@/lib/store-data";
+import { applyB2BDiscount, useB2BPricing } from "@/lib/b2b-pricing";
 import { toast } from "sonner";
 import { discountPercent } from "@/lib/catalog";
 import { formatTRY } from "@/lib/format";
@@ -19,15 +20,22 @@ export function ProductCard({
 }) {
   const { favorites, toggleFavorite, add } = useCart();
   const { data: settings } = useStoreSettings();
+  const { data: b2b } = useB2BPricing();
   const [quick, setQuick] = useState(false);
+
+  const b2bRate = b2b?.discountRate ?? 0;
+  const effectiveBasePrice = applyB2BDiscount(product.base_price, b2bRate);
+  const effectiveCompareAt = b2bRate > 0 ? product.base_price : product.compare_at_price;
+
   const showSku = (settings?.show_product_sku ?? true) && Boolean(product.sku);
-  const off = discountPercent(product.base_price, product.compare_at_price);
+  const off = discountPercent(effectiveBasePrice, effectiveCompareAt);
   const fav = favorites.includes(product.id);
   const single = !product.has_variants;
   const colors = single ? [] : uniqueColors(product);
   const options = single || colors.length ? [] : uniqueSizes(product);
   const range = single ? null : productPriceRange(product);
   const showRange = Boolean(range) && (range!.max > range!.min || product.variants.length > 1);
+
   function quickAdd() {
     if (product.stock_quantity < 1) {
       toast.error("Bu ürün tükendi");
@@ -41,7 +49,8 @@ export function ProductCard({
       image: product.images[0] ?? null,
       colorName: null,
       size: null,
-      price: product.base_price,
+      price: effectiveBasePrice,
+      basePrice: product.base_price,
       quantity: 1,
       maxStock: product.stock_quantity,
       categoryId: product.category_id,
@@ -83,11 +92,15 @@ export function ProductCard({
             )}
           </div>
         </Link>
-        {off && (
+        {b2bRate > 0 ? (
+          <span className="absolute left-4 top-4 bg-primary px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-primary-foreground">
+            B2B %{b2bRate}
+          </span>
+        ) : off ? (
           <span className="absolute left-4 top-4 bg-sale px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-sale-foreground">
             İndirim
           </span>
-        )}
+        ) : null}
         <button
           aria-label={fav ? "Favorilerden çıkar" : "Favorilere ekle"}
           onClick={() => toggleFavorite(product.id)}
@@ -115,14 +128,6 @@ export function ProductCard({
             <Link
               to="/product/$slug"
               params={{ slug: product.slug }}
-              onClick={() => {
-                if (tracking)
-                  window.__lovableEvents?.track?.("project.homepage_product_clicked", {
-                    product_id: product.id,
-                    section_id: tracking.sectionId,
-                    section_type: tracking.sectionType,
-                  });
-              }}
               className="flex flex-1 items-center justify-center gap-2 bg-background py-2.5 text-[10px] font-medium uppercase tracking-wide shadow hover:bg-foreground hover:text-background"
             >
               <SlidersHorizontal className="h-3.5 w-3.5" /> Seçenekler
@@ -134,14 +139,6 @@ export function ProductCard({
         <Link
           to="/product/$slug"
           params={{ slug: product.slug }}
-          onClick={() => {
-            if (tracking)
-              window.__lovableEvents?.track?.("project.homepage_product_clicked", {
-                product_id: product.id,
-                section_id: tracking.sectionId,
-                section_type: tracking.sectionType,
-              });
-          }}
           className="text-base font-medium hover:text-muted-foreground md:text-lg"
         >
           {product.title}
@@ -150,16 +147,18 @@ export function ProductCard({
         {showRange && range ? (
           <p className="mt-1 text-base">
             {range.max > range.min ? (
-              <span className="font-semibold">{formatTRY(range.min)} – {formatTRY(range.max)}</span>
+              <span className="font-semibold">
+                {formatTRY(applyB2BDiscount(range.min, b2bRate))} – {formatTRY(applyB2BDiscount(range.max, b2bRate))}
+              </span>
             ) : (
-              <span className="font-semibold">{formatTRY(range.min)}</span>
+              <span className="font-semibold">{formatTRY(applyB2BDiscount(range.min, b2bRate))}</span>
             )}
             <span className="ml-1 text-xs text-muted-foreground">başlayan fiyatlarla</span>
           </p>
         ) : (
           <PriceTag
-            price={product.base_price}
-            compareAt={product.compare_at_price}
+            price={effectiveBasePrice}
+            compareAt={effectiveCompareAt}
             className="mt-1 justify-center text-base font-normal"
           />
         )}
@@ -213,14 +212,6 @@ export function ProductCard({
               <Link
                 to="/product/$slug"
                 params={{ slug: product.slug }}
-                onClick={() => {
-                  if (tracking)
-                    window.__lovableEvents?.track?.("project.homepage_product_clicked", {
-                      product_id: product.id,
-                      section_id: tracking.sectionId,
-                      section_type: tracking.sectionType,
-                    });
-                }}
                 className="mt-6 inline-block text-sm underline underline-offset-4"
               >
                 Tüm ürün detayları

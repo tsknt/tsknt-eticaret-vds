@@ -1,10 +1,11 @@
-import { useMemo, useState } from "react";
+﻿import { useMemo, useState } from "react";
 import { Heart, Minus, Plus, ShoppingBag } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { useCart } from "@/lib/cart";
 import { trackAddToCart } from "@/lib/analytics";
 import { productPriceRange, variantGroups, variantLabel, type StoreProduct } from "@/lib/store-data";
+import { applyB2BDiscount, useB2BPricing } from "@/lib/b2b-pricing";
 import { formatTRY } from "@/lib/format";
 import { discountPercent } from "@/lib/catalog";
 import { attributeSignature, matchesAttributes, type VariantAttributes } from "@/lib/variant-attributes";
@@ -24,6 +25,8 @@ export function PriceTag({ price, compareAt, className }: { price: number; compa
 
 export function VariantPicker({ product, onAdded, detailed = false, moq, priceTiers }: { product: StoreProduct; onAdded?: () => void; detailed?: boolean; moq?: number; priceTiers?: PriceTier[] }) {
   const { add, favorites, toggleFavorite } = useCart();
+  const { data: b2b } = useB2BPricing();
+  const b2bRate = b2b?.discountRate ?? 0;
   const navigate = useNavigate();
   const single = !product.has_variants;
   const groups = useMemo(() => (single ? [] : variantGroups(product)), [product, single]);
@@ -54,12 +57,19 @@ export function VariantPicker({ product, onAdded, detailed = false, moq, priceTi
     : variant
       ? variant.price_override ?? product.base_price
       : range?.min ?? product.base_price;
-  const price = resolveB2BUnitPrice(basePrice, qty, tiers);
+  const tierPrice = resolveB2BUnitPrice(basePrice, qty, tiers);
+  const price = applyB2BDiscount(tierPrice, b2bRate);
   const activeTierMinQty = tiers.reduce<number | null>(
     (best, tier) => (qty >= tier.minQty && (best === null || tier.minQty > best) ? tier.minQty : best),
     null,
   );
-  const compareAt = single ? product.compare_at_price : variant ? variant.compare_at_price ?? product.compare_at_price : product.compare_at_price;
+  const compareAt = b2bRate > 0
+    ? tierPrice
+    : single
+      ? product.compare_at_price
+      : variant
+        ? variant.compare_at_price ?? product.compare_at_price
+        : product.compare_at_price;
   const stock = single ? product.stock_quantity : variant?.stock_quantity ?? 0;
   const known = single || Boolean(variant);
   const purchasable = (single ? stock > 0 : Boolean(variant?.is_active) && stock > 0) && stock >= minQty;
@@ -80,7 +90,7 @@ export function VariantPicker({ product, onAdded, detailed = false, moq, priceTi
     if (single) {
       if (stock < 1) { toast.error("Bu ürün tükendi"); return false; }
       add({ variantId: null, productId: product.id, slug: product.slug, title: product.title, image: product.images[0] ?? null,
-        colorName: null, size: null, price, basePrice, moq: minQty, priceTiers: tiers,
+        colorName: null, size: null, price, basePrice: tierPrice, moq: minQty, priceTiers: tiers,
         quantity: qty, maxStock: stock, categoryId: product.category_id });
       trackAddToCart(analyticsProduct, qty);
       onAdded?.();
@@ -98,7 +108,7 @@ export function VariantPicker({ product, onAdded, detailed = false, moq, priceTi
       image: variant.image_url ?? product.images[0] ?? null,
       colorName: variant.color_name, size: variant.size,
       variantLabel: variantLabel(variant), attributes: variant.attributes,
-      price, basePrice, moq: minQty, priceTiers: tiers,
+      price, basePrice: tierPrice, moq: minQty, priceTiers: tiers,
       quantity: qty, maxStock: stock, categoryId: product.category_id,
     });
     trackAddToCart({ ...analyticsProduct, id: `${analyticsProduct.id}_${attributeSignature(variant.attributes)}` }, qty);
@@ -109,7 +119,14 @@ export function VariantPicker({ product, onAdded, detailed = false, moq, priceTi
 
   return (
     <div className="space-y-6">
-      <PriceTag price={price} compareAt={compareAt} className="text-2xl" />
+      <div>
+        <PriceTag price={price} compareAt={compareAt} className="text-2xl" />
+        {b2bRate > 0 && (
+          <p className="mt-1 text-xs font-medium text-primary">
+            {b2b?.groupName ? `${b2b.groupName} • ` : ""}Size Özel %{b2bRate} B2B Cari İskontosu Uygulandı
+          </p>
+        )}
+      </div>
       {tiers.length > 0 && (
         <div className="border text-sm">
           <p className="border-b bg-stone px-3 py-2 text-xs font-semibold uppercase tracking-wide">Toptan kademeli fiyatlar</p>
@@ -120,7 +137,7 @@ export function VariantPicker({ product, onAdded, detailed = false, moq, priceTi
                 className={cn("flex items-center justify-between px-3 py-1.5", activeTierMinQty === tier.minQty && "bg-accent/60 font-medium")}
               >
                 <span>{tier.minQty}+ adet</span>
-                <span>{formatTRY(resolveB2BUnitPrice(basePrice, tier.minQty, tiers))} / adet</span>
+                <span>{formatTRY(applyB2BDiscount(resolveB2BUnitPrice(basePrice, tier.minQty, tiers), b2bRate))} / adet</span>
               </li>
             ))}
           </ul>
