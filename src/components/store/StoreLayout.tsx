@@ -1,7 +1,7 @@
 ﻿import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Heart, Mail, Phone, Search, ShoppingBag, User, Menu, ChevronDown } from "lucide-react";
+import { Heart, Mail, Phone, Search, ShoppingBag, User, Menu, ChevronDown, ChevronRight } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useCart } from "@/lib/cart";
 import { categoriesQuery, navigationMenuQuery, productsQuery, useStoreSettings } from "@/lib/store-data";
@@ -46,7 +46,6 @@ export function StoreLayout({ children }: { children: ReactNode }) {
   );
 }
 
-/** Floating WhatsApp support button; renders only when enabled and a valid number is saved in admin settings. */
 function StoreWhatsAppFloating() {
   const { data } = useStoreSettings();
   if (!data?.whatsapp_floating_enabled || !data.whatsapp_phone) return null;
@@ -105,6 +104,7 @@ function StoreHeader() {
     return t.length > 0 ? t : DEFAULT_HEADER_ROOTS;
   }, [menuItems]);
   const [megaOpen, setMegaOpen] = useState<string | null>(null);
+  const [activeRootCatId, setActiveRootCatId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -131,6 +131,17 @@ function StoreHeader() {
     });
     return treeRoots;
   }, [activeCategories]);
+
+  useEffect(() => {
+    if (parentCategories.length > 0 && (!activeRootCatId || !parentCategories.some((c) => c.id === activeRootCatId))) {
+      setActiveRootCatId(parentCategories[0].id);
+    }
+  }, [parentCategories, activeRootCatId]);
+
+  const selectedRootCategory = useMemo(
+    () => parentCategories.find((c) => c.id === activeRootCatId) ?? parentCategories[0] ?? null,
+    [parentCategories, activeRootCatId],
+  );
 
   const storeName = normalizeStoreName(settings?.store_name);
   const headerLogoHeight = normalizeHomepage(settings?.homepage_config).header_logo_height;
@@ -280,60 +291,121 @@ function StoreHeader() {
       {activeMega && (
         <div className="absolute inset-x-0 top-full hidden border-b bg-background shadow-xl lg:block">
           {isCategoriesMega ? (
-            <div className="container-store py-10">
-              <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-                {parentCategories.map((rootCat) => (
-                  <div key={rootCat.id} className="space-y-3">
-                    <Link
-                      to="/shop"
-                      search={{ category: rootCat.slug }}
-                      onClick={() => setMegaOpen(null)}
-                      className="block text-base font-bold tracking-tight transition-colors hover:text-primary"
-                    >
-                      {rootCat.name}
-                    </Link>
-                    {rootCat.children && rootCat.children.length > 0 && (
-                      <ul className="space-y-2">
-                        {rootCat.children.slice(0, 5).map((sub: any) => (
-                          <li key={sub.id}>
-                            <Link
-                              to="/shop"
-                              search={{ category: sub.slug }}
-                              onClick={() => setMegaOpen(null)}
-                              className="block text-sm text-muted-foreground transition-colors hover:text-foreground"
-                            >
-                              {sub.name}
-                            </Link>
-                          </li>
-                        ))}
-                        {rootCat.children.length > 5 && (
-                          <li>
-                            <Link
-                              to="/shop"
-                              search={{ category: rootCat.slug }}
-                              onClick={() => setMegaOpen(null)}
-                              className="inline-flex items-center gap-1 pt-1 text-xs font-medium text-primary hover:underline"
-                            >
-                              Tümünü Gör →
-                            </Link>
-                          </li>
+            <div className="container-store py-8">
+              <div className="grid grid-cols-[260px_minmax(0,1fr)] gap-8">
+                {/* Sol Panel: 1. Seviye Ana Kategoriler */}
+                <div className="space-y-1 border-r pr-4">
+                  <p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Ana Kategoriler
+                  </p>
+                  {parentCategories.map((rootCat) => {
+                    const isSelected = selectedRootCategory?.id === rootCat.id;
+                    return (
+                      <Link
+                        key={rootCat.id}
+                        to="/shop"
+                        search={{ category: rootCat.slug }}
+                        onMouseEnter={() => setActiveRootCatId(rootCat.id)}
+                        onClick={() => setMegaOpen(null)}
+                        className={cn(
+                          "flex items-center justify-between rounded-md px-3 py-2.5 text-sm font-medium transition-colors",
+                          isSelected
+                            ? "bg-muted text-foreground font-semibold"
+                            : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
                         )}
-                      </ul>
-                    )}
-                  </div>
-                ))}
-              </div>
-              <div className="mt-8 flex items-center justify-between border-t pt-6">
-                <p className="text-xs text-muted-foreground">
-                  Tüm kategori ve koleksiyonlarda en yeni ürünler.
-                </p>
-                <Link
-                  to="/shop"
-                  onClick={() => setMegaOpen(null)}
-                  className="inline-flex items-center gap-1 text-sm font-semibold text-foreground hover:underline"
-                >
-                  Tüm Ürünleri Görüntüle →
-                </Link>
+                      >
+                        <span className="truncate">{rootCat.name}</span>
+                        {rootCat.children?.length > 0 && (
+                          <ChevronRight className="h-4 w-4 shrink-0 opacity-60" />
+                        )}
+                      </Link>
+                    );
+                  })}
+                </div>
+
+                {/* Sağ Panel: Seçili Ana Kategorinin 2. ve 3. Seviye Kırılımları */}
+                <div className="flex flex-col justify-between">
+                  {selectedRootCategory && (
+                    <>
+                      <div>
+                        <div className="mb-5 flex items-center justify-between border-b pb-3">
+                          <Link
+                            to="/shop"
+                            search={{ category: selectedRootCategory.slug }}
+                            onClick={() => setMegaOpen(null)}
+                            className="text-lg font-bold tracking-tight hover:text-primary"
+                          >
+                            {selectedRootCategory.name}
+                          </Link>
+                          <Link
+                            to="/shop"
+                            search={{ category: selectedRootCategory.slug }}
+                            onClick={() => setMegaOpen(null)}
+                            className="text-xs font-medium text-muted-foreground hover:text-foreground"
+                          >
+                            Tüm {selectedRootCategory.name} Ürünleri →
+                          </Link>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-x-8 gap-y-6 xl:grid-cols-3">
+                          {(selectedRootCategory.children ?? []).map((subCat: any) => (
+                            <div key={subCat.id} className="space-y-2">
+                              <Link
+                                to="/shop"
+                                search={{ category: subCat.slug }}
+                                onClick={() => setMegaOpen(null)}
+                                className="block text-sm font-semibold text-foreground hover:text-primary transition-colors"
+                              >
+                                {subCat.name}
+                              </Link>
+                              {subCat.children && subCat.children.length > 0 && (
+                                <ul className="space-y-1.5 border-l border-border/70 pl-3">
+                                  {subCat.children.slice(0, 5).map((leafCat: any) => (
+                                    <li key={leafCat.id}>
+                                      <Link
+                                        to="/shop"
+                                        search={{ category: leafCat.slug }}
+                                        onClick={() => setMegaOpen(null)}
+                                        className="block text-xs text-muted-foreground hover:text-foreground transition-colors"
+                                      >
+                                        {leafCat.name}
+                                      </Link>
+                                    </li>
+                                  ))}
+                                  {subCat.children.length > 5 && (
+                                    <li>
+                                      <Link
+                                        to="/shop"
+                                        search={{ category: subCat.slug }}
+                                        onClick={() => setMegaOpen(null)}
+                                        className="inline-flex items-center gap-1 pt-0.5 text-[11px] font-medium text-primary hover:underline"
+                                      >
+                                        Tümünü Gör ({subCat.children.length}) →
+                                      </Link>
+                                    </li>
+                                  )}
+                                </ul>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="mt-8 flex items-center justify-between border-t pt-4">
+                        <p className="text-xs text-muted-foreground">
+                          Kurumsal tedarik ve toplu alımlar için tüm kategorileri inceleyin.
+                        </p>
+                        <Link
+                          to="/shop"
+                          onClick={() => setMegaOpen(null)}
+                          className="inline-flex items-center gap-1 text-sm font-semibold text-foreground hover:underline"
+                        >
+                          Tüm Kataloğu Görüntüle →
+                        </Link>
+                      </div>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
           ) : (
@@ -405,7 +477,7 @@ function StoreHeader() {
                       onClick={() => setMobileOpen(false)}
                       className="text-sm font-medium text-foreground hover:underline"
                     >
-                      Tüm Ürünler / Koleksiyonlar
+                      Tüm Ürünler / Kategoriler
                     </Link>
                     {parentCategories.map((rootCat) => (
                       <details key={rootCat.id} className="group/sub border-l py-1 pl-3">
@@ -425,15 +497,31 @@ function StoreHeader() {
                         {rootCat.children && rootCat.children.length > 0 && (
                           <div className="mt-2 flex flex-col gap-2 border-l pl-3">
                             {rootCat.children.map((sub: any) => (
-                              <Link
-                                key={sub.id}
-                                to="/shop"
-                                search={{ category: sub.slug }}
-                                onClick={() => setMobileOpen(false)}
-                                className="text-xs text-muted-foreground hover:text-foreground"
-                              >
-                                {sub.name}
-                              </Link>
+                              <div key={sub.id} className="space-y-1">
+                                <Link
+                                  to="/shop"
+                                  search={{ category: sub.slug }}
+                                  onClick={() => setMobileOpen(false)}
+                                  className="block text-xs font-medium text-foreground/90 hover:text-foreground"
+                                >
+                                  {sub.name}
+                                </Link>
+                                {sub.children && sub.children.length > 0 && (
+                                  <div className="flex flex-col gap-1 border-l pl-2.5">
+                                    {sub.children.map((leaf: any) => (
+                                      <Link
+                                        key={leaf.id}
+                                        to="/shop"
+                                        search={{ category: leaf.slug }}
+                                        onClick={() => setMobileOpen(false)}
+                                        className="text-[11px] text-muted-foreground hover:text-foreground"
+                                      >
+                                        {leaf.name}
+                                      </Link>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
                             ))}
                           </div>
                         )}

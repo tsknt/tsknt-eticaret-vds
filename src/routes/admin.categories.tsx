@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+﻿import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, CornerDownRight, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
@@ -147,6 +147,7 @@ function CategoriesPage() {
       toast.success("Kategori kaydedildi");
       setEditing(null);
       qc.invalidateQueries({ queryKey: ["admin-categories"] });
+      qc.invalidateQueries({ queryKey: ["store", "categories"] });
     },
     onError: (e: Error) => toast.error(e.message.includes("duplicate") ? "Bu slug zaten kullanılıyor" : e.message),
   });
@@ -160,6 +161,7 @@ function CategoriesPage() {
       toast.success("Kategori silindi");
       setToDelete(null);
       qc.invalidateQueries({ queryKey: ["admin-categories"] });
+      qc.invalidateQueries({ queryKey: ["store", "categories"] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -173,12 +175,37 @@ function CategoriesPage() {
     setEditing({ id: c.id, form: { name: c.name, slug: c.slug, parent_id: c.parent_id, sort_order: c.sort_order, is_active: c.is_active, image_url: c.image_url } });
   }
   const set = (patch: Partial<typeof empty>) => setEditing((e) => (e ? { ...e, form: { ...e.form, ...patch } } : e));
-  const parentOptions = data.filter((c) => !c.parent_id && c.id !== editing?.id);
+
+  // 1. ve 2. seviye kategorileri üst kategori olarak seçmeye izin ver (kendisi ve alt dalları hariç)
+  const parentOptions = useMemo(() => {
+    const excluded = new Set<string>(editing?.id ? [editing.id] : []);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const c of data) {
+        if (c.parent_id && excluded.has(c.parent_id) && !excluded.has(c.id)) {
+          excluded.add(c.id);
+          changed = true;
+        }
+      }
+    }
+    const list: { id: string; label: string }[] = [];
+    const walk = (nodes: Row[]) => {
+      for (const n of nodes) {
+        if (!excluded.has(n.id) && n.depth < 2) {
+          list.push({ id: n.id, label: n.depth === 0 ? n.name : `— ${n.name}` });
+          walk(n.children);
+        }
+      }
+    };
+    walk(roots);
+    return list;
+  }, [roots, data, editing?.id]);
 
   return (
     <div>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-6">
-        <AdminPageHeader title="Kategoriler" description="Ana ve alt kategorileri iç içe katlanabilir ağaç yapısıyla düzenleyin." />
+        <AdminPageHeader title="Kategoriler" description="Ana ve alt kategorileri 3 seviyeye kadar katlanabilir ağaç yapısıyla düzenleyin." />
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={expandAll}>Tümünü Aç</Button>
           <Button variant="outline" size="sm" onClick={collapseAll}>Tümünü Daralt</Button>
@@ -250,7 +277,9 @@ function CategoriesPage() {
                   <TableCell>{c.is_active ? <Badge variant="secondary">Aktif</Badge> : <Badge variant="outline">Pasif</Badge>}</TableCell>
                   <TableCell>
                     <div className="flex justify-end gap-1">
-                      <Button variant="ghost" size="icon" title="Alt Kategori Ekle" onClick={() => openNew(c.id)}><Plus className="h-4 w-4" /></Button>
+                      {c.depth < 2 && (
+                        <Button variant="ghost" size="icon" title="Alt Kategori Ekle" onClick={() => openNew(c.id)}><Plus className="h-4 w-4" /></Button>
+                      )}
                       <Button variant="ghost" size="icon" title="Düzenle" onClick={() => openEdit(c)}><Pencil className="h-4 w-4" /></Button>
                       <Button variant="ghost" size="icon" title="Sil" onClick={() => setToDelete(c)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
                     </div>
@@ -317,8 +346,8 @@ function CategoriesPage() {
                   <Select value={editing.form.parent_id ?? "none"} onValueChange={(v) => v && set({ parent_id: v === "none" ? null : v })}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="none">— Ana kategori —</SelectItem>
-                      {parentOptions.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+                      <SelectItem value="none">— Ana kategori (1. seviye) —</SelectItem>
+                      {parentOptions.map((p) => <SelectItem key={p.id} value={p.id}>{p.label}</SelectItem>)}
                     </SelectContent>
                   </Select>
                 </div>
@@ -352,7 +381,7 @@ function CategoriesPage() {
               {toDelete && toDelete.productCount > 0
                 ? `Dikkat: Bu kategoride ${toDelete.productCount} ürün var. Silerseniz bu ürünler kategorisiz kalır.`
                 : "Bu işlem geri alınamaz."}
-              {toDelete && data.some((c) => c.parent_id === toDelete.id) && " Alt kategoriler ana kategoriye dönüşür."}
+              {toDelete && data.some((c) => c.parent_id === toDelete.id) && " Alt kategoriler üst seviyeye taşınır."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
