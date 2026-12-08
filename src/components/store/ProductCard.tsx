@@ -7,6 +7,8 @@ import { applyB2BDiscount, useB2BPricing } from "@/lib/b2b-pricing";
 import { toast } from "sonner";
 import { discountPercent } from "@/lib/catalog";
 import { formatTRY } from "@/lib/format";
+import { splitProductSpecifications } from "@/lib/product-meta";
+import { calculateTieredUnitPrice } from "@/lib/pricing";
 import { PriceTag, VariantPicker } from "./VariantPicker";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
@@ -44,10 +46,17 @@ export function ProductCard({
   const showRange = Boolean(range) && (range!.max > range!.min || product.variants.length > 1);
 
   function quickAdd() {
-    if (product.stock_quantity < 1) {
-      toast.error("Bu ürün tükendi");
+    const meta = splitProductSpecifications(product.specifications).meta;
+    const minQty = Math.max(1, Math.floor(product.min_order_qty ?? meta.moq));
+    const tiers = product.tier_prices?.length
+      ? product.tier_prices.map((t) => ({ minQty: t.min_qty, unitPrice: t.unit_price, discountPercent: 0 }))
+      : meta.priceTiers;
+    if (product.stock_quantity < minQty) {
+      toast.error(product.stock_quantity < 1 ? "Bu ürün tükendi" : `Minimum sipariş adedi: ${minQty} adet`);
       return;
     }
+    const tierBase = calculateTieredUnitPrice(product.base_price, tiers, minQty).unitPrice;
+    const finalUnitPrice = applyB2BDiscount(tierBase, b2bRate);
     add({
       variantId: null,
       productId: product.id,
@@ -56,9 +65,11 @@ export function ProductCard({
       image: product.images[0] ?? null,
       colorName: null,
       size: null,
-      price: effectiveBasePrice,
-      basePrice: product.base_price,
-      quantity: 1,
+      price: finalUnitPrice,
+      basePrice: tierBase,
+      moq: minQty,
+      priceTiers: tiers,
+      quantity: minQty,
       maxStock: product.stock_quantity,
       categoryId: product.category_id,
     });

@@ -1,4 +1,5 @@
-import { resolveB2BUnitPrice, type PriceTier } from "@/lib/product-meta";
+import { type PriceTier } from "@/lib/product-meta";
+import { calculateTieredUnitPrice } from "@/lib/pricing";
 
 export const SHIPPING_FEE = 79.9;
 
@@ -59,7 +60,7 @@ export function setQty(line: CartLine, quantity: number): CartLine {
   const basePrice = line.basePrice ?? line.price;
   const price =
     line.priceTiers && line.priceTiers.length
-      ? resolveB2BUnitPrice(basePrice, nextQuantity, line.priceTiers)
+      ? calculateTieredUnitPrice(basePrice, line.priceTiers, nextQuantity).unitPrice
       : line.price;
   return { ...line, quantity: nextQuantity, price };
 }

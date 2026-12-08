@@ -91,7 +91,12 @@ export function CartDrawer() {
                     <p className="text-xs text-muted-foreground">
                       {l.variantLabel ?? [l.colorName, l.size].filter(Boolean).join(" / ")}
                     </p>
-                    <p className="mt-1 text-sm font-semibold">{formatTRY(l.price)}</p>
+                    <div className="mt-1 flex items-baseline justify-between gap-2">
+                      <p className="text-sm font-semibold">{formatTRY(l.price)}</p>
+                      <p className="text-xs font-medium text-muted-foreground">
+                        Toplam: <span className="font-semibold text-foreground">{formatTRY(l.price * l.quantity)}</span>
+                      </p>
+                    </div>
                     {l.basePrice != null && l.price < l.basePrice && (
                       <p className="text-[11px] text-sale">
                         Toptan birim fiyat · Liste: <span className="line-through">{formatTRY(l.basePrice)}</span>

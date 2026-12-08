@@ -3,7 +3,7 @@ import { getRouteApi } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import type { RootStoreData } from "@/lib/store-head";
-import { isSensitiveSpecKey } from "@/lib/product-meta";
+import type { TierPriceRow } from "@/lib/pricing";
 import {
   attributesSummary,
   buildAttributeGroups,
@@ -50,6 +50,8 @@ export type StoreProduct = {
   gender: string | null;
   metal: string | null;
   tags: string[];
+  min_order_qty?: number;
+  tier_prices?: TierPriceRow[];
 };
 export type Spec = { key: string; value: string };
 export type StoreCategory = {

@@ -10,6 +10,7 @@ import { formatTRY } from "@/lib/format";
 import { discountPercent } from "@/lib/catalog";
 import { attributeSignature, matchesAttributes, type VariantAttributes } from "@/lib/variant-attributes";
 import { resolveB2BUnitPrice, splitProductSpecifications, type PriceTier } from "@/lib/product-meta";
+import { calculateTieredUnitPrice } from "@/lib/pricing";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -32,8 +33,18 @@ export function VariantPicker({ product, onAdded, detailed = false, moq, priceTi
   const groups = useMemo(() => (single ? [] : variantGroups(product)), [product, single]);
   const range = useMemo(() => productPriceRange(product), [product]);
   const b2bMeta = useMemo(() => splitProductSpecifications(product.specifications).meta, [product.specifications]);
-  const minQty = Math.max(1, Math.floor(moq ?? b2bMeta.moq));
-  const tiers = priceTiers ?? b2bMeta.priceTiers;
+  const minQty = Math.max(1, Math.floor(moq ?? product.min_order_qty ?? b2bMeta.moq));
+  const tiers: PriceTier[] = useMemo(() => {
+    if (priceTiers && priceTiers.length) return priceTiers;
+    if (product.tier_prices && product.tier_prices.length) {
+      return product.tier_prices.map((t) => ({
+        minQty: t.min_qty,
+        unitPrice: t.unit_price,
+        discountPercent: 0,
+      }));
+    }
+    return b2bMeta.priceTiers;
+  }, [priceTiers, product.tier_prices, b2bMeta.priceTiers]);
   const [selected, setSelected] = useState<VariantAttributes>(() => {
     const initial: VariantAttributes = {};
     for (const group of groups) {
@@ -57,12 +68,9 @@ export function VariantPicker({ product, onAdded, detailed = false, moq, priceTi
     : variant
       ? variant.price_override ?? product.base_price
       : range?.min ?? product.base_price;
-  const tierPrice = resolveB2BUnitPrice(basePrice, qty, tiers);
+  const { unitPrice: tierPrice, activeTier } = calculateTieredUnitPrice(basePrice, tiers, qty);
   const price = applyB2BDiscount(tierPrice, b2bRate);
-  const activeTierMinQty = tiers.reduce<number | null>(
-    (best, tier) => (qty >= tier.minQty && (best === null || tier.minQty > best) ? tier.minQty : best),
-    null,
-  );
+  const activeTierMinQty = activeTier?.minQty ?? null;
   const compareAt = b2bRate > 0
     ? tierPrice
     : single
@@ -128,19 +136,32 @@ export function VariantPicker({ product, onAdded, detailed = false, moq, priceTi
         )}
       </div>
       {tiers.length > 0 && (
-        <div className="border text-sm">
-          <p className="border-b bg-stone px-3 py-2 text-xs font-semibold uppercase tracking-wide">Toptan kademeli fiyatlar</p>
-          <ul className="divide-y">
-            {tiers.map((tier) => (
-              <li
-                key={tier.minQty}
-                className={cn("flex items-center justify-between px-3 py-1.5", activeTierMinQty === tier.minQty && "bg-accent/60 font-medium")}
-              >
-                <span>{tier.minQty}+ adet</span>
-                <span>{formatTRY(applyB2BDiscount(resolveB2BUnitPrice(basePrice, tier.minQty, tiers), b2bRate))} / adet</span>
-              </li>
-            ))}
-          </ul>
+        <div className="overflow-hidden rounded-theme border text-sm">
+          <p className="border-b bg-stone px-3 py-2 text-xs font-semibold uppercase tracking-wide">
+            Toptan kademeli fiyatlar
+          </p>
+          <div className="divide-y">
+            {tiers.map((tier) => {
+              const targetQty = Math.max(minQty, tier.minQty);
+              const isSelected = activeTierMinQty === tier.minQty;
+              return (
+                <button
+                  key={tier.minQty}
+                  type="button"
+                  onClick={() => setQty(stock > 0 ? Math.min(stock, targetQty) : targetQty)}
+                  className={cn(
+                    "flex w-full items-center justify-between px-3 py-2 text-left transition-colors hover:bg-muted/60",
+                    isSelected && "bg-primary/10 font-semibold text-primary",
+                  )}
+                >
+                  <span>{tier.minQty}+ adet</span>
+                  <span>
+                    {formatTRY(applyB2BDiscount(resolveB2BUnitPrice(basePrice, tier.minQty, tiers), b2bRate))} / adet
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
       {!single && groups.map((group) => (
