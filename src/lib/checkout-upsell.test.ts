@@ -67,6 +67,38 @@ describe("checkout upsell config", () => {
     });
     expect(result[1]?.minCartTotal).toBe(0);
     expect(result[1]?.maxQty).toBe(1);
+    expect(result[0]).toMatchObject({
+      triggerType: "cart_total",
+      targetType: "product",
+      triggerProductIds: [],
+      triggerCategoryIds: [],
+      targetCategoryId: "",
+      maxDisplayCount: 3,
+    });
+  });
+
+  it("normalizes trigger/target extensions and clamps the display count", () => {
+    const result = normalizeCheckoutUpsells([
+      {
+        id: "x",
+        productId: "p1",
+        triggerType: "product",
+        triggerProductIds: ["a", "a", "", 5],
+        targetType: "category",
+        targetCategoryId: "cat-1",
+        maxDisplayCount: 99,
+      },
+      { id: "y", productId: "p2", targetType: "category" },
+    ]);
+
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({
+      triggerProductIds: ["a"],
+      targetType: "category",
+      targetCategoryId: "cat-1",
+      maxDisplayCount: 12,
+      discountValue: 0,
+    });
   });
 
   it("ignores non-array payloads", () => {
@@ -199,5 +231,105 @@ describe("checkout upsell cart lines", () => {
     const line = buildCheckoutUpsellCartLine(item!);
     expect(line.variantId).toBe("v-in");
     expect(line.maxStock).toBe(2);
+  });
+});
+
+describe("checkout upsell triggers and targets", () => {
+  it("matches product triggers from cart lines", () => {
+    const offer = makeOffer({
+      triggerType: "product",
+      triggerProductIds: ["p-trigger"],
+      minCartTotal: 0,
+    });
+    const products = new Map([["p-ups", makeProduct()]]);
+
+    expect(resolveEligibleUpsells([offer], 500, [regularLine(500)], products)).toEqual([]);
+    const eligible = resolveEligibleUpsells(
+      [offer],
+      500,
+      [{ ...regularLine(500), productId: "p-trigger" }],
+      products,
+    );
+    expect(eligible).toHaveLength(1);
+  });
+
+  it("matches category triggers from cart lines or the products map", () => {
+    const offer = makeOffer({
+      triggerType: "category",
+      triggerCategoryIds: ["cat-a"],
+      minCartTotal: 0,
+    });
+    const products = new Map([
+      ["p-ups", makeProduct()],
+      ["p-line", makeProduct({ id: "p-line", category_id: "cat-a" })],
+    ]);
+
+    const direct = resolveEligibleUpsells(
+      [offer],
+      500,
+      [{ ...regularLine(500), categoryId: "cat-a" }],
+      products,
+    );
+    expect(direct).toHaveLength(1);
+
+    const fallback = resolveEligibleUpsells(
+      [offer],
+      500,
+      [{ ...regularLine(500), productId: "p-line" }],
+      products,
+    );
+    expect(fallback).toHaveLength(1);
+  });
+
+  it("serves regular-price suggestions when discountValue is 0", () => {
+    const [item] = resolveEligibleUpsells(
+      [makeOffer({ discountValue: 0 })],
+      3000,
+      [regularLine(3000)],
+      new Map([["p-ups", makeProduct()]]),
+    );
+    expect(item?.hasDiscount).toBe(false);
+    expect(item?.upsellPrice).toBe(500);
+    expect(item?.discountLabel).toBe("");
+
+    const line = buildCheckoutUpsellCartLine(item!);
+    expect(line.price).toBe(500);
+    expect(line.checkoutUpsell).toBeUndefined();
+    expect(line.badgeLabel).toBeUndefined();
+  });
+
+  it("suggests in-stock category products, excluding the cart and capping the count", () => {
+    const products = new Map([
+      ["a", makeProduct({ id: "a", title: "A", base_price: 300, category_id: "cat-target" })],
+      ["b", makeProduct({ id: "b", title: "B", base_price: 100, category_id: "cat-target" })],
+      ["c", makeProduct({ id: "c", title: "C", base_price: 200, category_id: "cat-target" })],
+      [
+        "d",
+        makeProduct({
+          id: "d",
+          title: "D",
+          base_price: 50,
+          category_id: "cat-target",
+          stock_quantity: 0,
+        }),
+      ],
+    ]);
+    const offer = makeOffer({
+      productId: "",
+      targetType: "category",
+      targetCategoryId: "cat-target",
+      maxDisplayCount: 2,
+      minCartTotal: 0,
+      discountValue: 10,
+    });
+
+    const eligible = resolveEligibleUpsells(
+      [offer],
+      1000,
+      [{ ...regularLine(1000), productId: "c" }],
+      products,
+    );
+    expect(eligible.map((entry) => entry.product.id)).toEqual(["b", "a"]);
+    expect(eligible[0]?.key).toBe("ups-1:b");
   });
 });

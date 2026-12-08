@@ -28,11 +28,15 @@ type RawUpsellProductRow = {
   title: string;
   slug: string | null;
   base_price: number | string | null;
+  category_id: string | null;
   stock_quantity: number | null;
   has_variants: boolean | null;
   product_images: { image_url: string; sort_order: number | null }[] | null;
   product_variants: RawUpsellVariantRow[] | null;
 };
+
+const UPSELL_PRODUCT_SELECT =
+  "id,title,slug,base_price,category_id,stock_quantity,has_variants,product_images(image_url,sort_order),product_variants(id,color_name,size,stock_quantity,price_override)";
 
 type CheckoutUpsellBoxProps = {
   /** Cart subtotal used to decide which offers are visible (before campaigns/coupons). */
@@ -44,8 +48,8 @@ type CheckoutUpsellBoxProps = {
 
 /**
  * Compact "Kasa Önü Fırsatı" box shown at the bottom of the cart drawer and right
- * above the checkout order summary. Adds the offer product to the cart at its
- * discounted upsell price.
+ * above the checkout order summary. Adds the suggested product(s) to the cart at
+ * their special price when the offer has a discount, or at the regular price otherwise.
  */
 export function CheckoutUpsellBox({
   cartSubtotal,
@@ -65,25 +69,59 @@ export function CheckoutUpsellBox({
     [settings?.homepage_config],
   );
 
-  const productIds = useMemo(
-    () => Array.from(new Set(offers.map((offer) => offer.productId))),
-    [offers],
-  );
+  // Products needed to resolve both triggers and targets.
+  const productIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const offer of offers) {
+      if (offer.productId) ids.add(offer.productId);
+      for (const id of offer.triggerProductIds ?? []) ids.add(id);
+    }
+    return [...ids];
+  }, [offers]);
+
+  const categoryIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const offer of offers) {
+      for (const id of offer.triggerCategoryIds ?? []) ids.add(id);
+      if ((offer.targetType ?? "product") === "category" && offer.targetCategoryId) {
+        ids.add(offer.targetCategoryId);
+      }
+    }
+    return [...ids];
+  }, [offers]);
 
   const { data: rows = [] } = useQuery({
-    queryKey: ["store", "checkout-upsell-products", productIds],
+    queryKey: ["store", "checkout-upsell-products", productIds, categoryIds],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("products")
-        .select(
-          "id,title,slug,base_price,stock_quantity,has_variants,product_images(image_url,sort_order),product_variants(id,color_name,size,stock_quantity,price_override)",
-        )
-        .eq("is_active", true)
-        .in("id", productIds);
-      if (error) throw error;
-      return (data ?? []) as unknown as RawUpsellProductRow[];
+      const byId = new Map<string, RawUpsellProductRow>();
+
+      if (productIds.length > 0) {
+        const { data, error } = await supabase
+          .from("products")
+          .select(UPSELL_PRODUCT_SELECT)
+          .eq("is_active", true)
+          .in("id", productIds);
+        if (error) throw error;
+        for (const row of (data ?? []) as unknown as RawUpsellProductRow[]) {
+          byId.set(row.id, row);
+        }
+      }
+
+      if (categoryIds.length > 0) {
+        const { data, error } = await supabase
+          .from("products")
+          .select(UPSELL_PRODUCT_SELECT)
+          .eq("is_active", true)
+          .in("category_id", categoryIds);
+        if (error) throw error;
+        for (const row of (data ?? []) as unknown as RawUpsellProductRow[]) {
+          byId.set(row.id, row);
+        }
+      }
+
+      return [...byId.values()];
     },
-    enabled: productIds.length > 0,
+    enabled: productIds.length > 0 || categoryIds.length > 0,
     staleTime: 60_000,
     retry: false,
   });
@@ -100,6 +138,7 @@ export function CheckoutUpsellBox({
         slug: row.slug,
         image: images[0]?.image_url ?? null,
         base_price: Number(row.base_price),
+        category_id: row.category_id,
         stock_quantity: row.stock_quantity,
         has_variants: row.has_variants,
         variants: row.product_variants ?? [],
@@ -115,13 +154,16 @@ export function CheckoutUpsellBox({
 
   if (eligible.length === 0) return null;
 
-  const hasThreshold = eligible.some((item) => item.offer.minCartTotal > 0);
+  const hasThreshold = eligible.some(
+    (item) =>
+      (item.offer.triggerType ?? "cart_total") === "cart_total" && item.offer.minCartTotal > 0,
+  );
 
   return (
     <div className={cn("space-y-3", className)} aria-label="Kasa önü fırsatları">
       {eligible.map((item) => (
         <div
-          key={item.offer.id}
+          key={item.key}
           className="overflow-hidden border border-dashed border-primary/40 bg-primary/[0.04]"
         >
           <div className="flex items-center gap-1.5 border-b border-primary/20 bg-primary/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-primary">
@@ -152,13 +194,21 @@ export function CheckoutUpsellBox({
                 {item.product.title}
               </p>
               <div className="mt-1 flex flex-wrap items-baseline gap-2">
-                <span className="text-xs text-muted-foreground line-through">
-                  {formatTRY(item.listPrice)}
-                </span>
-                <span className="text-sm font-bold text-primary">{formatTRY(item.upsellPrice)}</span>
-                <span className="rounded bg-sale px-1.5 py-0.5 text-[10px] font-semibold uppercase text-sale-foreground">
-                  {item.discountLabel}
-                </span>
+                {item.hasDiscount ? (
+                  <>
+                    <span className="text-xs text-muted-foreground line-through">
+                      {formatTRY(item.listPrice)}
+                    </span>
+                    <span className="text-sm font-bold text-primary">
+                      {formatTRY(item.upsellPrice)}
+                    </span>
+                    <span className="rounded bg-sale px-1.5 py-0.5 text-[10px] font-semibold uppercase text-sale-foreground">
+                      {item.discountLabel}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-sm font-bold">{formatTRY(item.listPrice)}</span>
+                )}
               </div>
             </div>
           </div>
@@ -169,10 +219,14 @@ export function CheckoutUpsellBox({
               className="h-9 w-full rounded-none text-xs uppercase tracking-wider"
               onClick={() => {
                 add(buildCheckoutUpsellCartLine(item));
-                toast.success(`${item.product.title} kasa önü fiyatıyla sepete eklendi`);
+                toast.success(
+                  item.hasDiscount
+                    ? `${item.product.title} kasa önü fiyatıyla sepete eklendi`
+                    : `${item.product.title} sepete eklendi`,
+                );
               }}
             >
-              <Plus className="h-3.5 w-3.5" /> Siparişe Ekle
+              <Plus className="h-3.5 w-3.5" /> {item.hasDiscount ? "İndirimli Ekle" : "Sepete Ekle"}
             </Button>
           </div>
         </div>
