@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BadgePercent, Ban, Building2, CheckCircle2, Copy, ExternalLink, Link2, Loader2, MessageCircle, Package, Printer, Search, Tag } from "lucide-react";
+import { BadgePercent, Ban, Building2, Check, CheckCircle2, Copy, ExternalLink, FileText, Link2, Loader2, MessageCircle, Package, Printer, Search, Tag } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
@@ -400,6 +400,8 @@ function OrderDialog({ order, isFullAdmin, onClose }: { order: Order; isFullAdmi
         </Table>
         <Totals order={order} />
 
+        <InvoiceSummaryCard order={order} items={items} />
+
         {isFullAdmin && order.payment_provider === "paytr_link" && (
           <section className="space-y-4 rounded-lg border border-primary/25 bg-primary/5 p-4" aria-label="PayTR ödeme linki yönetimi">
             <div className="flex items-center gap-2">
@@ -659,6 +661,286 @@ function OrderDialog({ order, isFullAdmin, onClose }: { order: Order; isFullAdmi
         />
       </DialogContent>
     </Dialog>
+  );
+}
+
+function InvoiceSummaryCard({ order, items }: { order: Order; items: Item[] }) {
+  const [copiedAll, setCopiedAll] = useState(false);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+
+  const productIds = useMemo(
+    () => Array.from(new Set(items.map((it) => it.product_id).filter((id): id is string => Boolean(id)))),
+    [items],
+  );
+  const variantIds = useMemo(
+    () => Array.from(new Set(items.map((it) => it.variant_id).filter((id): id is string => Boolean(id)))),
+    [items],
+  );
+
+  const { data: skuMap } = useQuery({
+    queryKey: ["admin-order-invoice-skus", order.id, productIds, variantIds],
+    enabled: productIds.length > 0 || variantIds.length > 0,
+    queryFn: async () => {
+      const products = new Map<string, string>();
+      const variants = new Map<string, string>();
+      if (productIds.length > 0) {
+        const { data } = await supabase.from("products").select("id, sku").in("id", productIds);
+        data?.forEach((p) => {
+          if (p.sku) products.set(p.id, p.sku);
+        });
+      }
+      if (variantIds.length > 0) {
+        const { data } = await supabase.from("product_variants").select("id, sku").in("id", variantIds);
+        data?.forEach((v) => {
+          if (v.sku) variants.set(v.id, v.sku);
+        });
+      }
+      return { products, variants };
+    },
+  });
+
+  const isCorporate = order.invoice_type === "corporate" || Boolean(order.company_name?.trim());
+  const customerTitle = isCorporate
+    ? order.company_name?.trim() || "-"
+    : order.customer_name?.trim() || "-";
+  const taxOffice = isCorporate ? order.tax_office?.trim() || "-" : "-";
+  const taxNumber = order.tax_number?.trim() || "-";
+  const addressText = [order.shipping_address?.trim(), order.city?.trim()].filter(Boolean).join(", ") || "-";
+  const paymentText = PAYMENT_METHOD[order.payment_method] ?? order.payment_method ?? "-";
+
+  const resolveSku = (it: Item) =>
+    (it.variant_id ? skuMap?.variants.get(it.variant_id) : undefined) ||
+    (it.product_id ? skuMap?.products.get(it.product_id) : undefined) ||
+    "-";
+
+  const totalAmount = Number(order.total_amount) || 0;
+  const totalVat = totalAmount - totalAmount / 1.2;
+
+  async function copyField(key: string, label: string, val: string) {
+    if (!val || val === "-") return;
+    try {
+      await navigator.clipboard.writeText(val);
+      setCopiedField(key);
+      toast.success(`${label} kopyalandı`);
+      window.setTimeout(() => setCopiedField((prev) => (prev === key ? null : prev)), 2000);
+    } catch {
+      toast.error("Kopyalanamadı");
+    }
+  }
+
+  async function copyAllInvoiceInfo() {
+    const lines = [
+      `FATURA KESİM ÖZETİ (#${order.order_number})`,
+      `Tarih: ${formatDate(order.created_at)}`,
+      `Fatura Tipi: ${isCorporate ? "Kurumsal" : "Bireysel Müşteri"}`,
+      `${isCorporate ? "Firma Unvanı" : "Ad Soyad"}: ${customerTitle}`,
+      ...(isCorporate ? [`Vergi Dairesi: ${taxOffice}`] : []),
+      `${isCorporate ? "VKN" : "TCKN"}: ${taxNumber}`,
+      `Telefon: ${order.customer_phone?.trim() || "-"}`,
+      `E-posta: ${order.customer_email?.trim() || "-"}`,
+      `Adres: ${addressText}`,
+      `Ödeme Yöntemi: ${paymentText}`,
+      "",
+      "SİPARİŞ KALEMLERİ:",
+      ...items.map((it) => {
+        const unit = Number(it.unit_price) || 0;
+        const lineTotal = unit * it.quantity;
+        const lineVat = lineTotal - lineTotal / 1.2;
+        return `- ${it.title}${it.variant_label ? ` (${it.variant_label})` : ""} | SKU: ${resolveSku(it)} | ${it.quantity} Adet x ${formatTRY(unit)} | KDV (%20): ${formatTRY(lineVat)} | Toplam: ${formatTRY(lineTotal)}`;
+      }),
+      "",
+      `Ara Toplam: ${formatTRY(Number(order.subtotal) || 0)}`,
+      ...(Number(order.campaign_discount) > 0
+        ? [`Kampanya İndirimi: -${formatTRY(Number(order.campaign_discount))}`]
+        : []),
+      ...(Number(order.discount_amount) > 0
+        ? [`Kupon İndirimi: -${formatTRY(Number(order.discount_amount))}`]
+        : []),
+      `Kargo: ${Number(order.shipping_amount) === 0 ? "Ücretsiz" : formatTRY(Number(order.shipping_amount) || 0)}`,
+      `KDV (%20 Dahil): ${formatTRY(totalVat)}`,
+      `GENEL TOPLAM: ${formatTRY(totalAmount)}`,
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      setCopiedAll(true);
+      toast.success("Fatura bilgileri panoya kopyalandı");
+      window.setTimeout(() => setCopiedAll(false), 2000);
+    } catch {
+      toast.error("Kopyalanamadı");
+    }
+  }
+
+  return (
+    <section className="space-y-4 rounded-lg border bg-muted/15 p-4 text-sm" aria-label="Fatura Kesim Özeti">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+        <div className="flex items-center gap-2">
+          <FileText className="h-4 w-4 text-primary" />
+          <h3 className="font-semibold">Fatura Kesim Özeti</h3>
+          <Badge variant="outline" className="text-[11px]">
+            {isCorporate ? "Kurumsal" : "Bireysel Müşteri"}
+          </Badge>
+        </div>
+        <Button type="button" size="sm" variant="outline" onClick={copyAllInvoiceInfo}>
+          {copiedAll ? (
+            <>
+              <Check className="h-3.5 w-3.5 text-green-600" /> Kopyalandı ✓
+            </>
+          ) : (
+            <>
+              <Copy className="h-3.5 w-3.5" /> Fatura Bilgilerini Kopyala
+            </>
+          )}
+        </Button>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1.5 rounded-md border bg-background p-3">
+          <p className="text-xs font-medium text-muted-foreground">
+            {isCorporate ? "Firma Unvanı" : "Ad Soyad"}
+          </p>
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-medium">{customerTitle}</span>
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="h-7 w-7 shrink-0"
+              aria-label={isCorporate ? "Firma Unvanı kopyala" : "Ad Soyad kopyala"}
+              disabled={customerTitle === "-"}
+              onClick={() => copyField("title", isCorporate ? "Firma Unvanı" : "Ad Soyad", customerTitle)}
+            >
+              {copiedField === "title" ? (
+                <Check className="h-3.5 w-3.5 text-green-600" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
+            </Button>
+          </div>
+          {!isCorporate && (
+            <p className="text-xs text-muted-foreground">Bireysel Müşteri</p>
+          )}
+        </div>
+
+        <div className="space-y-1.5 rounded-md border bg-background p-3">
+          <p className="text-xs font-medium text-muted-foreground">
+            {isCorporate ? "VKN" : "TCKN"}
+          </p>
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono font-medium">{taxNumber}</span>
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="h-7 w-7 shrink-0"
+              aria-label={isCorporate ? "VKN kopyala" : "TCKN kopyala"}
+              disabled={taxNumber === "-"}
+              onClick={() => copyField("tax", isCorporate ? "VKN" : "TCKN", taxNumber)}
+            >
+              {copiedField === "tax" ? (
+                <Check className="h-3.5 w-3.5 text-green-600" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
+            </Button>
+          </div>
+          {isCorporate && (
+            <p className="text-xs text-muted-foreground">Vergi Dairesi: {taxOffice}</p>
+          )}
+        </div>
+
+        <div className="space-y-1 rounded-md border bg-background p-3">
+          <p className="text-xs font-medium text-muted-foreground">Müşteri İletişim &amp; Ödeme</p>
+          <p>{order.customer_name?.trim() || "-"}</p>
+          <p className="text-xs text-muted-foreground">
+            {order.customer_phone?.trim() || "-"} · {order.customer_email?.trim() || "-"}
+          </p>
+          <p className="text-xs text-muted-foreground">Ödeme: {paymentText}</p>
+        </div>
+
+        <div className="space-y-1 rounded-md border bg-background p-3">
+          <p className="text-xs font-medium text-muted-foreground">Fatura / Teslimat Adresi</p>
+          <p className="whitespace-pre-line text-xs leading-relaxed">{addressText}</p>
+        </div>
+      </div>
+
+      <div className="overflow-x-auto rounded-md border bg-background">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Ürün Adı</TableHead>
+              <TableHead>SKU</TableHead>
+              <TableHead className="text-right">Adet</TableHead>
+              <TableHead className="text-right">Birim Fiyat</TableHead>
+              <TableHead className="text-right">KDV (%20)</TableHead>
+              <TableHead className="text-right">Satır Toplamı</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {items.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={6} className="text-center text-xs text-muted-foreground">
+                  -
+                </TableCell>
+              </TableRow>
+            ) : (
+              items.map((it) => {
+                const unit = Number(it.unit_price) || 0;
+                const lineTotal = unit * it.quantity;
+                const lineVat = lineTotal - lineTotal / 1.2;
+                return (
+                  <TableRow key={it.id}>
+                    <TableCell className="font-medium">
+                      {it.title}
+                      {it.variant_label ? (
+                        <span className="ml-1 text-xs text-muted-foreground">({it.variant_label})</span>
+                      ) : null}
+                    </TableCell>
+                    <TableCell className="font-mono text-xs text-muted-foreground">
+                      {resolveSku(it)}
+                    </TableCell>
+                    <TableCell className="text-right">{it.quantity}</TableCell>
+                    <TableCell className="text-right">{formatTRY(unit)}</TableCell>
+                    <TableCell className="text-right text-muted-foreground">{formatTRY(lineVat)}</TableCell>
+                    <TableCell className="text-right font-medium">{formatTRY(lineTotal)}</TableCell>
+                  </TableRow>
+                );
+              })
+            )}
+          </TableBody>
+        </Table>
+      </div>
+
+      <div className="ml-auto w-full max-w-xs space-y-1 rounded-md border bg-background p-3 text-xs">
+        <div className="flex justify-between">
+          <span className="text-muted-foreground">Ara Toplam</span>
+          <span>{formatTRY(Number(order.subtotal) || 0)}</span>
+        </div>
+        {Number(order.campaign_discount) > 0 && (
+          <div className="flex justify-between text-sale">
+            <span>Kampanya İndirimi</span>
+            <span>-{formatTRY(Number(order.campaign_discount))}</span>
+          </div>
+        )}
+        {Number(order.discount_amount) > 0 && (
+          <div className="flex justify-between text-sale">
+            <span>Kupon İndirimi</span>
+            <span>-{formatTRY(Number(order.discount_amount))}</span>
+          </div>
+        )}
+        <div className="flex justify-between">
+          <span className="text-muted-foreground">Kargo</span>
+          <span>{Number(order.shipping_amount) === 0 ? "Ücretsiz" : formatTRY(Number(order.shipping_amount) || 0)}</span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-muted-foreground">KDV (%20 Dahil)</span>
+          <span>{formatTRY(totalVat)}</span>
+        </div>
+        <div className="flex justify-between border-t pt-1.5 text-sm font-semibold">
+          <span>Genel Toplam</span>
+          <span>{formatTRY(totalAmount)}</span>
+        </div>
+      </div>
+    </section>
   );
 }
 
