@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BadgePercent, Ban, Building2, Check, CheckCircle2, Copy, ExternalLink, FileText, Link2, Loader2, MessageCircle, Package, Printer, Search, Tag } from "lucide-react";
 import { toast } from "sonner";
@@ -15,6 +15,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDate, formatTRY, ORDER_STATUS, PAYMENT_METHOD, PAYMENT_STATUS } from "@/lib/format";
+import { calculateInvoiceBreakdown } from "@/lib/invoice-math";
+import { DEFAULT_VAT_RATE, vatRateFromSpecifications, type VatRate } from "@/lib/product-meta";
 import { normalizePaymentLink, paytrWhatsAppUrl } from "@/lib/payment-link";
 import { normalizeTrPhone, resendPaymentLinkWhatsApp } from "@/lib/whatsapp.server";
 import { CARGO_COMPANY_NAMES, trackingUrl } from "@/lib/shipping";
@@ -677,16 +679,22 @@ function InvoiceSummaryCard({ order, items }: { order: Order; items: Item[] }) {
     [items],
   );
 
-  const { data: skuMap } = useQuery({
-    queryKey: ["admin-order-invoice-skus", order.id, productIds, variantIds],
+  const { data: invoiceMeta } = useQuery({
+    queryKey: ["admin-order-invoice-meta", order.id, productIds, variantIds],
     enabled: productIds.length > 0 || variantIds.length > 0,
     queryFn: async () => {
-      const products = new Map<string, string>();
+      const products = new Map<string, { sku: string | null; vatRate: VatRate }>();
       const variants = new Map<string, string>();
       if (productIds.length > 0) {
-        const { data } = await supabase.from("products").select("id, sku").in("id", productIds);
+        const { data } = await supabase
+          .from("products")
+          .select("id, sku, specifications")
+          .in("id", productIds);
         data?.forEach((p) => {
-          if (p.sku) products.set(p.id, p.sku);
+          products.set(p.id, {
+            sku: p.sku ?? null,
+            vatRate: vatRateFromSpecifications(p.specifications),
+          });
         });
       }
       if (variantIds.length > 0) {
@@ -709,12 +717,32 @@ function InvoiceSummaryCard({ order, items }: { order: Order; items: Item[] }) {
   const paymentText = PAYMENT_METHOD[order.payment_method] ?? order.payment_method ?? "-";
 
   const resolveSku = (it: Item) =>
-    (it.variant_id ? skuMap?.variants.get(it.variant_id) : undefined) ||
-    (it.product_id ? skuMap?.products.get(it.product_id) : undefined) ||
+    (it.variant_id ? invoiceMeta?.variants.get(it.variant_id) : undefined) ||
+    (it.product_id ? invoiceMeta?.products.get(it.product_id)?.sku : undefined) ||
     "-";
 
+  const invoiceLines = useMemo(
+    () =>
+      items.map((it) => ({
+        title: it.title,
+        quantity: it.quantity,
+        unit_price: Number(it.unit_price) || 0,
+        vat_rate:
+          (it.product_id ? invoiceMeta?.products.get(it.product_id)?.vatRate : undefined) ??
+          DEFAULT_VAT_RATE,
+      })),
+    [items, invoiceMeta],
+  );
+
+  const totalDiscount =
+    (Number(order.campaign_discount) || 0) + (Number(order.discount_amount) || 0);
+  const breakdown = useMemo(
+    () =>
+      calculateInvoiceBreakdown(invoiceLines, totalDiscount, Number(order.shipping_amount) || 0),
+    [invoiceLines, totalDiscount, order.shipping_amount],
+  );
+
   const totalAmount = Number(order.total_amount) || 0;
-  const totalVat = totalAmount - totalAmount / 1.2;
 
   async function copyField(key: string, label: string, val: string) {
     if (!val || val === "-") return;
@@ -742,11 +770,11 @@ function InvoiceSummaryCard({ order, items }: { order: Order; items: Item[] }) {
       `Ödeme Yöntemi: ${paymentText}`,
       "",
       "SİPARİŞ KALEMLERİ:",
-      ...items.map((it) => {
-        const unit = Number(it.unit_price) || 0;
-        const lineTotal = unit * it.quantity;
-        const lineVat = lineTotal - lineTotal / 1.2;
-        return `- ${it.title}${it.variant_label ? ` (${it.variant_label})` : ""} | SKU: ${resolveSku(it)} | ${it.quantity} Adet x ${formatTRY(unit)} | KDV (%20): ${formatTRY(lineVat)} | Toplam: ${formatTRY(lineTotal)}`;
+      ...items.map((it, index) => {
+        const line = breakdown.lines[index]!;
+        const discountText =
+          line.discount > 0 ? ` | İndirim: ${formatTRY(line.discount)}` : "";
+        return `- ${it.title}${it.variant_label ? ` (${it.variant_label})` : ""} | SKU: ${resolveSku(it)} | ${it.quantity} Adet x ${formatTRY(line.unitPrice)} | KDV (%${line.vatRate}): ${formatTRY(line.vatAmount)} | Matrah: ${formatTRY(line.netBase)}${discountText} | Toplam: ${formatTRY(line.netGross)}`;
       }),
       "",
       `Ara Toplam: ${formatTRY(Number(order.subtotal) || 0)}`,
@@ -757,7 +785,13 @@ function InvoiceSummaryCard({ order, items }: { order: Order; items: Item[] }) {
         ? [`Kupon İndirimi: -${formatTRY(Number(order.discount_amount))}`]
         : []),
       `Kargo: ${Number(order.shipping_amount) === 0 ? "Ücretsiz" : formatTRY(Number(order.shipping_amount) || 0)}`,
-      `KDV (%20 Dahil): ${formatTRY(totalVat)}`,
+      "",
+      "KDV ÖZETİ:",
+      ...breakdown.vatGroups.map(
+        (group) =>
+          `%${group.vatRate} | Matrah: ${formatTRY(group.netBase)} | KDV: ${formatTRY(group.vatAmount)}`,
+      ),
+      `Toplam KDV: ${formatTRY(breakdown.totals.vatAmount)}`,
       `GENEL TOPLAM: ${formatTRY(totalAmount)}`,
     ];
     try {
@@ -871,22 +905,23 @@ function InvoiceSummaryCard({ order, items }: { order: Order; items: Item[] }) {
               <TableHead>SKU</TableHead>
               <TableHead className="text-right">Adet</TableHead>
               <TableHead className="text-right">Birim Fiyat</TableHead>
-              <TableHead className="text-right">KDV (%20)</TableHead>
-              <TableHead className="text-right">Satır Toplamı</TableHead>
+              <TableHead className="text-right">KDV</TableHead>
+              <TableHead className="text-right">İndirim</TableHead>
+              <TableHead className="text-right">Matrah</TableHead>
+              <TableHead className="text-right">KDV Tutarı</TableHead>
+              <TableHead className="text-right">Toplam</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {items.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6} className="text-center text-xs text-muted-foreground">
+                <TableCell colSpan={9} className="text-center text-xs text-muted-foreground">
                   -
                 </TableCell>
               </TableRow>
             ) : (
-              items.map((it) => {
-                const unit = Number(it.unit_price) || 0;
-                const lineTotal = unit * it.quantity;
-                const lineVat = lineTotal - lineTotal / 1.2;
+              items.map((it, index) => {
+                const line = breakdown.lines[index]!;
                 return (
                   <TableRow key={it.id}>
                     <TableCell className="font-medium">
@@ -899,9 +934,14 @@ function InvoiceSummaryCard({ order, items }: { order: Order; items: Item[] }) {
                       {resolveSku(it)}
                     </TableCell>
                     <TableCell className="text-right">{it.quantity}</TableCell>
-                    <TableCell className="text-right">{formatTRY(unit)}</TableCell>
-                    <TableCell className="text-right text-muted-foreground">{formatTRY(lineVat)}</TableCell>
-                    <TableCell className="text-right font-medium">{formatTRY(lineTotal)}</TableCell>
+                    <TableCell className="text-right">{formatTRY(line.unitPrice)}</TableCell>
+                    <TableCell className="text-right">%{line.vatRate}</TableCell>
+                    <TableCell className="text-right text-sale">
+                      {line.discount > 0 ? `-${formatTRY(line.discount)}` : "-"}
+                    </TableCell>
+                    <TableCell className="text-right">{formatTRY(line.netBase)}</TableCell>
+                    <TableCell className="text-right">{formatTRY(line.vatAmount)}</TableCell>
+                    <TableCell className="text-right font-medium">{formatTRY(line.netGross)}</TableCell>
                   </TableRow>
                 );
               })
@@ -931,9 +971,21 @@ function InvoiceSummaryCard({ order, items }: { order: Order; items: Item[] }) {
           <span className="text-muted-foreground">Kargo</span>
           <span>{Number(order.shipping_amount) === 0 ? "Ücretsiz" : formatTRY(Number(order.shipping_amount) || 0)}</span>
         </div>
-        <div className="flex justify-between">
-          <span className="text-muted-foreground">KDV (%20 Dahil)</span>
-          <span>{formatTRY(totalVat)}</span>
+        {breakdown.vatGroups.map((group) => (
+          <Fragment key={group.vatRate}>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">%{group.vatRate} Matrah</span>
+              <span>{formatTRY(group.netBase)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">%{group.vatRate} KDV</span>
+              <span>{formatTRY(group.vatAmount)}</span>
+            </div>
+          </Fragment>
+        ))}
+        <div className="flex justify-between border-t pt-1.5">
+          <span className="text-muted-foreground">Toplam KDV</span>
+          <span>{formatTRY(breakdown.totals.vatAmount)}</span>
         </div>
         <div className="flex justify-between border-t pt-1.5 text-sm font-semibold">
           <span>Genel Toplam</span>

@@ -2,6 +2,11 @@ import type { Spec } from "@/lib/store-data";
 
 export type PriceMode = "manual" | "xml";
 
+/** Ürün KDV oranı (fiyatlar KDV dahil saklanır). */
+export type VatRate = 20 | 10 | 1 | 0;
+export const DEFAULT_VAT_RATE: VatRate = 20;
+export const VAT_RATES: readonly VatRate[] = [20, 10, 1, 0];
+
 export type PriceTier = {
   minQty: number;
   unitPrice: number | null;
@@ -16,6 +21,7 @@ export type ProductMeta = {
   marginPercent: number;
   moq: number;
   priceTiers: PriceTier[];
+  vatRate: VatRate;
 };
 
 export const DEFAULT_PRODUCT_META: ProductMeta = {
@@ -26,6 +32,7 @@ export const DEFAULT_PRODUCT_META: ProductMeta = {
   marginPercent: 0,
   moq: 1,
   priceTiers: [],
+  vatRate: DEFAULT_VAT_RATE,
 };
 
 const PREFIX = "_meta_";
@@ -37,14 +44,44 @@ const KEYS = {
   marginPercent: `${PREFIX}margin_percent`,
   moq: `${PREFIX}moq`,
   priceTiers: `${PREFIX}price_tiers`,
+  vatRate: "vat_rate",
 } as const;
 
 const asText = (value: unknown): string => (typeof value === "string" ? value : "");
 
 const round2 = (value: number): number => Math.round(value * 100) / 100;
 
+/** KDV oranını 20 | 10 | 1 | 0 kümesine sabitler; bilinmeyen değer varsayılan %20 olur. */
+export function normalizeVatRate(value: unknown): VatRate {
+  if (value === null || value === undefined || value === "") return DEFAULT_VAT_RATE;
+  const n = Math.round(Number(value));
+  return n === 20 || n === 10 || n === 1 || n === 0 ? n : DEFAULT_VAT_RATE;
+}
+
+/**
+ * Ürün `specifications` verisinden KDV oranını okur. Hem dizi (`{key:"vat_rate"}`)
+ * hem de nesne (`{vat_rate: 20}`) biçimini destekler; bulunamazsa %20 döner.
+ */
+export function vatRateFromSpecifications(raw: unknown): VatRate {
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (!item || typeof item !== "object") continue;
+      const { key, value } = item as { key?: unknown; value?: unknown };
+      if (typeof key === "string" && key.trim().toLowerCase() === KEYS.vatRate) {
+        return normalizeVatRate(value);
+      }
+    }
+    return DEFAULT_VAT_RATE;
+  }
+  if (raw && typeof raw === "object") {
+    return normalizeVatRate((raw as Record<string, unknown>)[KEYS.vatRate]);
+  }
+  return DEFAULT_VAT_RATE;
+}
+
 export function isInternalSpecKey(key: string): boolean {
-  return key.trim().toLocaleLowerCase("tr").startsWith(PREFIX);
+  const normalized = key.trim().toLocaleLowerCase("tr");
+  return normalized.startsWith(PREFIX) || normalized === KEYS.vatRate;
 }
 
 const SENSITIVE_KEYS = new Set<string>([KEYS.priceMode, KEYS.supplier, KEYS.marginPercent]);
@@ -126,6 +163,11 @@ export function splitProductSpecifications(raw: unknown): { specs: Spec[]; meta:
       }
     }
   }
+  // Bazı eski/otomatik kayıtlar specifications alanını nesne olarak tutabilir.
+  const objectRaw =
+    !Array.isArray(raw) && raw && typeof raw === "object"
+      ? (raw as Record<string, unknown>)
+      : null;
   return {
     specs,
     meta: {
@@ -136,6 +178,7 @@ export function splitProductSpecifications(raw: unknown): { specs: Spec[]; meta:
       marginPercent: normalizeMarginPercent(values.get(KEYS.marginPercent)),
       moq: normalizeB2BMinQuantity(values.get(KEYS.moq)),
       priceTiers: normalizePriceTiers(values.get(KEYS.priceTiers)),
+      vatRate: normalizeVatRate(values.get(KEYS.vatRate) ?? objectRaw?.[KEYS.vatRate]),
     },
   };
 }
@@ -151,6 +194,7 @@ export function mergeProductSpecifications(specs: readonly Spec[], meta: Product
     { key: KEYS.marginPercent, value: String(normalizeMarginPercent(meta.marginPercent)) },
     { key: KEYS.moq, value: String(normalizeB2BMinQuantity(meta.moq)) },
     { key: KEYS.priceTiers, value: JSON.stringify(normalizePriceTiers(meta.priceTiers)) },
+    { key: KEYS.vatRate, value: String(normalizeVatRate(meta.vatRate)) },
   ];
 }
 

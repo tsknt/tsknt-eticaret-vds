@@ -19,8 +19,10 @@ import { normalizeStoreName, siteOrigin } from "@/lib/store-head";
 import { formatTRY } from "@/lib/format";
 import {
   DEFAULT_PRODUCT_META,
+  VAT_RATES,
   calculateAutoPrice,
   mergeProductSpecifications,
+  normalizeVatRate,
   splitProductSpecifications,
   type ProductMeta,
 } from "@/lib/product-meta";
@@ -539,6 +541,21 @@ export function ProductForm({ productId }: { productId?: string }) {
                     <Label htmlFor="p-cost">Maliyet Fiyatı (₺)</Label>
                     <Input id="p-cost" type="number" step="0.01" min="0" required value={basics.cost_price} onChange={(e) => set({ cost_price: e.target.value })} />
                     <p className="text-xs text-muted-foreground">Yalnız personel görür; net kâr hesabında kullanılır.</p>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>KDV Oranı</Label>
+                    <Select
+                      value={String(meta.vatRate)}
+                      onValueChange={(v) => setMeta((m) => ({ ...m, vatRate: normalizeVatRate(v) }))}
+                    >
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {VAT_RATES.map((rate) => (
+                          <SelectItem key={rate} value={String(rate)}>%{rate}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-xs text-muted-foreground">Fatura kesim özetinde KDV ayrıştırması için kullanılır.</p>
                   </div>
                   {off ? (
                     <div className="flex items-center justify-center rounded-lg bg-accent p-3 text-sm text-accent-foreground">
