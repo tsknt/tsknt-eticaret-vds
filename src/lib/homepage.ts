@@ -22,16 +22,23 @@ export type HomepageConfig = {
   catalog_label: string;
   /** Newsletter popup */
   newsletterPopupEnabled: boolean;
+  newsletterPopupImage: string;
   newsletterPopupTitle: string;
+  newsletterPopupSubtitle: string;
+  newsletterPopupDelaySec: number;
   newsletterPopupDescription: string;
   newsletterPopupImageUrl: string;
   newsletterPopupButtonText: string;
   newsletterPopupDismissLabel: string;
   /** Live sales notification */
+  salesToastEnabled: boolean;
   salesNotificationEnabled: boolean;
   salesNotificationTitle: string;
   salesNotificationInterval: number;
   /** Cookie consent */
+  cookieBannerEnabled: boolean;
+  cookieBannerText: string;
+  cookiePolicyUrl: string;
   cookieConsentEnabled: boolean;
   cookieConsentText: string;
   cookieConsentPolicyLabel: string;
@@ -63,18 +70,25 @@ export const DEFAULT_HOMEPAGE: HomepageConfig = {
   blog_section_title: "Blog & Haberler",
   catalog_label: "Ürünler",
   newsletterPopupEnabled: false,
+  newsletterPopupImage: "",
   newsletterPopupTitle: "İlk alışverişinize %10 indirim",
+  newsletterPopupSubtitle: "Yeni ürünler ve kampanyalardan ilk siz haberdar olun.",
+  newsletterPopupDelaySec: 4,
   newsletterPopupDescription: "Yeni ürünler ve kampanyalardan ilk siz haberdar olun.",
   newsletterPopupImageUrl: "",
   newsletterPopupButtonText: "Abone Ol",
   newsletterPopupDismissLabel: "Bir daha gösterme",
+  salesToastEnabled: false,
   salesNotificationEnabled: false,
   salesNotificationTitle: "az önce satın aldı",
   salesNotificationInterval: 20,
+  cookieBannerEnabled: true,
+  cookieBannerText: "Deneyiminizi iyileştirmek ve alışveriş deneyiminizi kişiselleştirmek için çerezleri kullanıyoruz.",
+  cookiePolicyUrl: "/gizlilik-politikasi",
   cookieConsentEnabled: true,
   cookieConsentText: "Deneyiminizi iyileştirmek ve alışveriş deneyiminizi kişiselleştirmek için çerezleri kullanıyoruz.",
   cookieConsentPolicyLabel: "Gizlilik Politikası",
-  cookieConsentPolicyUrl: "/sayfa/gizlilik-politikasi",
+  cookieConsentPolicyUrl: "/gizlilik-politikasi",
   cookieConsentButtonText: "Kabul Et",
 };
 
@@ -90,6 +104,11 @@ const flag = (value: unknown, fallback: boolean) => (typeof value === "boolean" 
 const intervalSeconds = (value: unknown, fallback: number) => {
   const n = Number(value);
   return Number.isFinite(n) ? Math.min(120, Math.max(10, Math.round(n))) : fallback;
+};
+const delaySeconds = (value: unknown, fallback: number) => {
+  if (value === null || value === undefined || value === "") return fallback;
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.min(60, Math.max(0, Math.round(n))) : fallback;
 };
 
 /** Keeps stored homepage copy complete and restricts the product rail to the two Hongo layouts. */
@@ -119,21 +138,59 @@ export function normalizeHomepage(raw: unknown): HomepageConfig {
     blog_section_title: text(r["blog_section_title"], DEFAULT_HOMEPAGE.blog_section_title),
     catalog_label: text(r["catalog_label"], DEFAULT_HOMEPAGE.catalog_label),
     newsletterPopupEnabled: flag(r["newsletterPopupEnabled"], DEFAULT_HOMEPAGE.newsletterPopupEnabled),
+    newsletterPopupImage:
+      typeof r["newsletterPopupImage"] === "string"
+        ? r["newsletterPopupImage"].trim()
+        : typeof r["newsletterPopupImageUrl"] === "string"
+          ? r["newsletterPopupImageUrl"].trim()
+          : DEFAULT_HOMEPAGE.newsletterPopupImage,
     newsletterPopupTitle: text(r["newsletterPopupTitle"], DEFAULT_HOMEPAGE.newsletterPopupTitle),
-    newsletterPopupDescription: text(r["newsletterPopupDescription"], DEFAULT_HOMEPAGE.newsletterPopupDescription),
+    newsletterPopupSubtitle: text(
+      r["newsletterPopupSubtitle"] ?? r["newsletterPopupDescription"],
+      DEFAULT_HOMEPAGE.newsletterPopupSubtitle,
+    ),
+    newsletterPopupDelaySec: delaySeconds(
+      r["newsletterPopupDelaySec"],
+      DEFAULT_HOMEPAGE.newsletterPopupDelaySec,
+    ),
+    newsletterPopupDescription: text(r["newsletterPopupDescription"] ?? r["newsletterPopupSubtitle"], DEFAULT_HOMEPAGE.newsletterPopupDescription),
     newsletterPopupImageUrl:
       typeof r["newsletterPopupImageUrl"] === "string"
         ? r["newsletterPopupImageUrl"].trim()
-        : DEFAULT_HOMEPAGE.newsletterPopupImageUrl,
+        : typeof r["newsletterPopupImage"] === "string"
+          ? r["newsletterPopupImage"].trim()
+          : DEFAULT_HOMEPAGE.newsletterPopupImageUrl,
     newsletterPopupButtonText: text(r["newsletterPopupButtonText"], DEFAULT_HOMEPAGE.newsletterPopupButtonText),
     newsletterPopupDismissLabel: text(r["newsletterPopupDismissLabel"], DEFAULT_HOMEPAGE.newsletterPopupDismissLabel),
-    salesNotificationEnabled: flag(r["salesNotificationEnabled"], DEFAULT_HOMEPAGE.salesNotificationEnabled),
+    salesToastEnabled: flag(
+      r["salesToastEnabled"] !== undefined ? r["salesToastEnabled"] : r["salesNotificationEnabled"],
+      DEFAULT_HOMEPAGE.salesToastEnabled,
+    ),
+    salesNotificationEnabled: flag(
+      r["salesNotificationEnabled"] !== undefined ? r["salesNotificationEnabled"] : r["salesToastEnabled"],
+      DEFAULT_HOMEPAGE.salesNotificationEnabled,
+    ),
     salesNotificationTitle: text(r["salesNotificationTitle"], DEFAULT_HOMEPAGE.salesNotificationTitle),
     salesNotificationInterval: intervalSeconds(r["salesNotificationInterval"], DEFAULT_HOMEPAGE.salesNotificationInterval),
-    cookieConsentEnabled: flag(r["cookieConsentEnabled"], DEFAULT_HOMEPAGE.cookieConsentEnabled),
-    cookieConsentText: text(r["cookieConsentText"], DEFAULT_HOMEPAGE.cookieConsentText),
+    cookieBannerEnabled: flag(
+      r["cookieBannerEnabled"] !== undefined ? r["cookieBannerEnabled"] : r["cookieConsentEnabled"],
+      DEFAULT_HOMEPAGE.cookieBannerEnabled,
+    ),
+    cookieBannerText: text(
+      r["cookieBannerText"] ?? r["cookieConsentText"],
+      DEFAULT_HOMEPAGE.cookieBannerText,
+    ),
+    cookiePolicyUrl: text(
+      r["cookiePolicyUrl"] ?? r["cookieConsentPolicyUrl"],
+      DEFAULT_HOMEPAGE.cookiePolicyUrl,
+    ),
+    cookieConsentEnabled: flag(
+      r["cookieConsentEnabled"] !== undefined ? r["cookieConsentEnabled"] : r["cookieBannerEnabled"],
+      DEFAULT_HOMEPAGE.cookieConsentEnabled,
+    ),
+    cookieConsentText: text(r["cookieConsentText"] ?? r["cookieBannerText"], DEFAULT_HOMEPAGE.cookieConsentText),
     cookieConsentPolicyLabel: text(r["cookieConsentPolicyLabel"], DEFAULT_HOMEPAGE.cookieConsentPolicyLabel),
-    cookieConsentPolicyUrl: text(r["cookieConsentPolicyUrl"], DEFAULT_HOMEPAGE.cookieConsentPolicyUrl),
+    cookieConsentPolicyUrl: text(r["cookieConsentPolicyUrl"] ?? r["cookiePolicyUrl"], DEFAULT_HOMEPAGE.cookieConsentPolicyUrl),
     cookieConsentButtonText: text(r["cookieConsentButtonText"], DEFAULT_HOMEPAGE.cookieConsentButtonText),
   };
 }

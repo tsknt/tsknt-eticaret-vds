@@ -1,4 +1,4 @@
-﻿import { Link, useNavigate } from "@tanstack/react-router";
+﻿import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Heart, Mail, Phone, Search, ShoppingBag, User, Menu, ChevronDown, ChevronRight } from "lucide-react";
@@ -12,6 +12,9 @@ import { StoreFooter } from "./StoreFooter";
 import { MenuLink } from "./MenuLink";
 import { MarketingPixels } from "./MarketingPixels";
 import { WhatsAppFloatingButton } from "./WhatsAppButtons";
+import { NewsletterPopup } from "./NewsletterPopup";
+import { SalesNotificationToast } from "./SalesNotificationToast";
+import { CookieConsentBanner } from "./CookieConsentBanner";
 import { DEFAULT_WHATSAPP_GREETING, normalizeWhatsAppPosition } from "@/lib/whatsapp";
 import { normalizeHomepage } from "@/lib/homepage";
 import { normalizeStoreName } from "@/lib/store-head";
@@ -31,6 +34,8 @@ function isCategoryMegaNode(item: NavigationNode): boolean {
 
 export function StoreLayout({ children }: { children: ReactNode }) {
   const theme = useStoreTheme();
+  const { pathname } = useLocation();
+  const isStorefront = !pathname.startsWith("/admin");
   const headingTransformCss = theme.layout.headingUppercase
     ? ";text-transform:var(--theme-heading-transform,uppercase)"
     : "";
@@ -45,6 +50,13 @@ export function StoreLayout({ children }: { children: ReactNode }) {
       <CartDrawer />
       <MarketingPixels />
       <StoreWhatsAppFloating />
+      {isStorefront && (
+        <>
+          <NewsletterPopup />
+          <SalesNotificationToast />
+          <CookieConsentBanner />
+        </>
+      )}
     </div>
   );
 }
