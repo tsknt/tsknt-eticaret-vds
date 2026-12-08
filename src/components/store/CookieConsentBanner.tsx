@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
-import { Cookie } from "lucide-react";
+import { ShieldCheck, X } from "lucide-react";
 import { useStoreSettings } from "@/lib/store-data";
 import { normalizeHomepage } from "@/lib/homepage";
 import { normalizeWhatsAppPosition } from "@/lib/whatsapp";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 const STORAGE_KEY = "store_cookie_consent_accepted";
@@ -12,6 +11,7 @@ export function CookieConsentBanner() {
   const { data: settings } = useStoreSettings();
   const homepage = normalizeHomepage(settings?.homepage_config);
   const [accepted, setAccepted] = useState(true);
+  const [closing, setClosing] = useState(false);
 
   useEffect(() => {
     if (!homepage.cookieBannerEnabled) {
@@ -19,7 +19,7 @@ export function CookieConsentBanner() {
       return;
     }
     try {
-      setAccepted(localStorage.getItem(STORAGE_KEY) === "1");
+      setAccepted(Boolean(localStorage.getItem(STORAGE_KEY)));
     } catch {
       setAccepted(false);
     }
@@ -31,44 +31,77 @@ export function CookieConsentBanner() {
     Boolean(settings?.whatsapp_floating_enabled && settings?.whatsapp_phone) &&
     normalizeWhatsAppPosition(settings?.whatsapp_position) === "right";
 
-  function handleAccept() {
-    setAccepted(true);
+  function handleConsent(choice: "all" | "essential") {
     try {
-      localStorage.setItem(STORAGE_KEY, "1");
+      localStorage.setItem(STORAGE_KEY, choice);
     } catch {
       // ignore storage errors
     }
+    setClosing(true);
+    window.setTimeout(() => {
+      setAccepted(true);
+      setClosing(false);
+    }, 200);
   }
 
   return (
     <aside
       aria-label="Çerez bildirimi"
       className={cn(
-        "fixed right-4 z-40 w-[calc(100vw-2rem)] max-w-sm rounded-theme border bg-background p-4 shadow-lg",
-        hasWhatsAppRight ? "bottom-24" : "bottom-4",
+        "fixed right-5 z-40 w-[calc(100vw-2.5rem)] max-w-[360px] rounded-2xl border border-border/80 bg-background/95 p-4 text-foreground shadow-xl backdrop-blur-md",
+        "animate-in fade-in slide-in-from-bottom-4 duration-300 transition-all",
+        closing && "pointer-events-none translate-y-2 opacity-0 duration-200",
+        hasWhatsAppRight ? "bottom-24" : "bottom-5",
       )}
     >
-      <div className="flex items-start gap-3">
-        <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-          <Cookie className="h-4 w-4" />
+      <button
+        type="button"
+        aria-label="Çerez bildirimini kapat"
+        onClick={() => handleConsent("essential")}
+        className="absolute right-3 top-3 rounded-lg p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+      >
+        <X className="h-3.5 w-3.5" />
+      </button>
+
+      <div className="flex items-start gap-3 pr-5">
+        <div
+          className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+          style={{
+            backgroundColor: "color-mix(in oklab, var(--theme-primary) 12%, transparent)",
+            color: "var(--theme-primary)",
+          }}
+        >
+          <ShieldCheck className="h-4.5 w-4.5" />
         </div>
         <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-semibold text-foreground">Gizliliğinize önem veriyoruz</h3>
+          <h3 className="text-sm font-semibold tracking-tight">Gizliliğinize önem veriyoruz</h3>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            {homepage.cookieBannerText}
-          </p>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            {homepage.cookieBannerText}{" "}
             <a
               href={homepage.cookiePolicyUrl || "/gizlilik-politikasi"}
-              className="text-xs font-medium text-foreground underline underline-offset-4 hover:text-muted-foreground"
+              className="font-medium text-primary transition-colors hover:underline"
             >
               Çerez Politikası
             </a>
-            <Button type="button" size="sm" onClick={handleAccept} className="rounded-theme">
-              Çerezleri Kabul Et
-            </Button>
-          </div>
+          </p>
         </div>
+      </div>
+
+      <div className="mt-4 flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => handleConsent("essential")}
+          className="flex-1 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+        >
+          Sadece Zorunlu
+        </button>
+        <button
+          type="button"
+          onClick={() => handleConsent("all")}
+          className="flex-1 rounded-lg bg-primary px-3.5 py-2 text-xs font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-95"
+        >
+          Tümünü Kabul Et
+        </button>
       </div>
     </aside>
   );
