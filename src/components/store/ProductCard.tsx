@@ -10,6 +10,7 @@ import { formatTRY } from "@/lib/format";
 import { PriceTag, VariantPicker } from "./VariantPicker";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { useStoreTheme } from "@/lib/theme/use-theme";
 
 export function ProductCard({
   product,
@@ -21,7 +22,13 @@ export function ProductCard({
   const { favorites, toggleFavorite, add } = useCart();
   const { data: settings } = useStoreSettings();
   const { data: b2b } = useB2BPricing();
+  const theme = useStoreTheme();
   const [quick, setQuick] = useState(false);
+
+  const { cardBorder, cardShadow, cardHover, addToCartStyle, headingUppercase } = theme.layout;
+  const hasCardChrome = cardBorder || cardShadow !== "none";
+  const shadowClass = cardShadow === "md" ? "shadow-md" : cardShadow === "sm" ? "shadow-sm" : "";
+  const showSecondImage = cardHover === "second-image" && Boolean(product.images[1]);
 
   const b2bRate = b2b?.discountRate ?? 0;
   const effectiveBasePrice = applyB2BDiscount(product.base_price, b2bRate);
@@ -58,8 +65,15 @@ export function ProductCard({
   }
 
   return (
-    <div className="group">
-      <div className="relative overflow-hidden rounded-theme bg-[#F7F7F7]">
+    <div
+      className={cn(
+        "group flex h-full flex-col",
+        hasCardChrome && "overflow-hidden rounded-theme bg-card transition-shadow",
+        cardBorder && "border border-border",
+        shadowClass,
+      )}
+    >
+      <div className={cn("relative overflow-hidden bg-[#F7F7F7]", !hasCardChrome && "rounded-theme")}>
         <Link
           to="/product/$slug"
           params={{ slug: product.slug }}
@@ -79,10 +93,14 @@ export function ProductCard({
                 src={product.images[0]}
                 alt={product.title}
                 loading="lazy"
-                className="col-start-1 row-start-1 h-full w-full object-contain transition-opacity duration-500"
+                className={cn(
+                  "col-start-1 row-start-1 h-full w-full object-contain",
+                  cardHover === "zoom" && "transition-transform duration-500 group-hover:scale-105",
+                  showSecondImage && "transition-opacity duration-500 group-hover:opacity-0",
+                )}
               />
             )}
-            {product.images[1] && (
+            {showSecondImage && product.images[1] && (
               <img
                 src={product.images[1]}
                 alt=""
@@ -108,38 +126,51 @@ export function ProductCard({
         >
           <Heart className={cn("h-4 w-4", fav && "fill-sale text-sale")} />
         </button>
-        <div className="absolute inset-x-3 bottom-3 flex translate-y-[calc(100%+1rem)] gap-2 transition-transform duration-300 group-hover:translate-y-0">
+        {addToCartStyle === "bottom" ? (
           <button
+            aria-label="Hızlı bakış"
             onClick={() => setQuick(true)}
-            className="flex flex-1 items-center justify-center gap-2 bg-background py-2.5 text-[10px] font-medium uppercase tracking-wide shadow hover:bg-foreground hover:text-background"
+            className="absolute right-3 top-14 flex h-9 w-9 items-center justify-center rounded-full bg-background opacity-0 shadow-sm transition hover:scale-110 group-hover:opacity-100"
           >
-            <Eye className="h-3.5 w-3.5" /> Hızlı bakış
+            <Eye className="h-4 w-4" />
           </button>
-          {single ? (
+        ) : (
+          <div className="absolute inset-x-3 bottom-3 flex translate-y-[calc(100%+1rem)] gap-2 transition-transform duration-300 group-hover:translate-y-0">
             <button
-              onClick={quickAdd}
-              disabled={product.stock_quantity < 1}
-              className="flex flex-1 items-center justify-center gap-2 bg-background py-2.5 text-[10px] font-medium uppercase tracking-wide shadow hover:bg-foreground hover:text-background disabled:opacity-50"
-            >
-              <ShoppingBag className="h-3.5 w-3.5" />{" "}
-              {product.stock_quantity < 1 ? "Tükendi" : "Sepete ekle"}
-            </button>
-          ) : (
-            <Link
-              to="/product/$slug"
-              params={{ slug: product.slug }}
+              onClick={() => setQuick(true)}
               className="flex flex-1 items-center justify-center gap-2 bg-background py-2.5 text-[10px] font-medium uppercase tracking-wide shadow hover:bg-foreground hover:text-background"
             >
-              <SlidersHorizontal className="h-3.5 w-3.5" /> Seçenekler
-            </Link>
-          )}
-        </div>
+              <Eye className="h-3.5 w-3.5" /> Hızlı bakış
+            </button>
+            {single ? (
+              <button
+                onClick={quickAdd}
+                disabled={product.stock_quantity < 1}
+                className="flex flex-1 items-center justify-center gap-2 bg-background py-2.5 text-[10px] font-medium uppercase tracking-wide shadow hover:bg-foreground hover:text-background disabled:opacity-50"
+              >
+                <ShoppingBag className="h-3.5 w-3.5" />{" "}
+                {product.stock_quantity < 1 ? "Tükendi" : "Sepete ekle"}
+              </button>
+            ) : (
+              <Link
+                to="/product/$slug"
+                params={{ slug: product.slug }}
+                className="flex flex-1 items-center justify-center gap-2 bg-background py-2.5 text-[10px] font-medium uppercase tracking-wide shadow hover:bg-foreground hover:text-background"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" /> Seçenekler
+              </Link>
+            )}
+          </div>
+        )}
       </div>
-      <div className="pt-5 text-center">
+      <div className={cn("flex flex-1 flex-col text-center", hasCardChrome ? "px-4 pb-4 pt-4" : "pt-5")}>
         <Link
           to="/product/$slug"
           params={{ slug: product.slug }}
-          className="text-base font-medium hover:text-muted-foreground md:text-lg"
+          className={cn(
+            "text-base font-medium hover:text-muted-foreground md:text-lg",
+            headingUppercase && "uppercase tracking-wide",
+          )}
         >
           {product.title}
         </Link>
@@ -192,6 +223,30 @@ export function ProductCard({
             )}
           </div>
         )}
+        {addToCartStyle === "bottom" && (
+          <div className="mt-auto pt-4">
+            {single ? (
+              <button
+                type="button"
+                onClick={quickAdd}
+                disabled={product.stock_quantity < 1}
+                className="flex w-full items-center justify-center gap-2 rounded-theme bg-primary px-3 py-2.5 text-xs font-medium uppercase tracking-wide text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+              >
+                <ShoppingBag className="h-3.5 w-3.5" />
+                {product.stock_quantity < 1 ? "Tükendi" : "Sepete Ekle"}
+              </button>
+            ) : (
+              <Link
+                to="/product/$slug"
+                params={{ slug: product.slug }}
+                className="flex w-full items-center justify-center gap-2 rounded-theme bg-primary px-3 py-2.5 text-xs font-medium uppercase tracking-wide text-primary-foreground transition-opacity hover:opacity-90"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                Seçenekler
+              </Link>
+            )}
+          </div>
+        )}
       </div>
       <Dialog open={quick} onOpenChange={setQuick}>
         <DialogContent className="max-w-4xl gap-0 overflow-hidden p-0">
@@ -204,7 +259,9 @@ export function ProductCard({
               />
             )}
             <div className="p-8">
-              <DialogTitle className="text-2xl font-semibold">{product.title}</DialogTitle>
+              <DialogTitle className={cn("text-2xl font-semibold", headingUppercase && "uppercase tracking-wide")}>
+                {product.title}
+              </DialogTitle>
               {showSku && <p className="mt-2 text-xs uppercase tracking-wide text-muted-foreground">Ürün Kodu: {product.sku}</p>}
               <div className="mt-5">
                 <VariantPicker product={product} onAdded={() => setQuick(false)} />

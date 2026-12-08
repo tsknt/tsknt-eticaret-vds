@@ -114,7 +114,12 @@ export function StoreFooter() {
         </section>
       )}
 
-      <div className="bg-stone">
+      <div
+        style={{
+          backgroundColor: "var(--theme-footer-bg)",
+          color: "var(--theme-footer-text)",
+        }}
+      >
         <div className="mx-auto grid max-w-[1200px] gap-10 px-6 py-14 sm:grid-cols-2 lg:grid-cols-[1.3fr_repeat(3,minmax(0,1fr))]">
           <div>
             <Link
@@ -138,19 +143,19 @@ export function StoreFooter() {
                 </>
               )}
             </Link>
-            <p className="mt-5 max-w-xs text-base leading-7 text-muted-foreground">
+            <p className="mt-5 max-w-xs text-base leading-7 opacity-75">
               {storeDescription}
             </p>
             {settings?.contact_phone && (
               <p className="mt-5 text-base">
                 <strong>T:</strong>{" "}
-                <span className="text-muted-foreground">{settings.contact_phone}</span>
+                <span className="opacity-75">{settings.contact_phone}</span>
               </p>
             )}
             {settings?.contact_email && (
               <p className="mt-1 text-base">
                 <strong>E:</strong>{" "}
-                <span className="text-muted-foreground">{settings.contact_email}</span>
+                <span className="opacity-75">{settings.contact_email}</span>
               </p>
             )}
           </div>
@@ -162,7 +167,7 @@ export function StoreFooter() {
                   <li key={item.id}>
                     <MenuLink
                       item={item}
-                      className="text-base text-muted-foreground hover:text-foreground"
+                      className="text-base opacity-75 transition-opacity hover:opacity-100"
                     />
                     {item.children.length > 0 && (
                       <ul className="mt-2 space-y-1 pl-3">
@@ -170,7 +175,7 @@ export function StoreFooter() {
                           <li key={child.id}>
                             <MenuLink
                               item={child}
-                              className="text-sm text-muted-foreground hover:text-foreground"
+                              className="text-sm opacity-75 transition-opacity hover:opacity-100"
                             />
                           </li>
                         ))}
@@ -182,8 +187,13 @@ export function StoreFooter() {
             </div>
           ))}
         </div>
-        <div className="border-t">
-          <div className="mx-auto flex max-w-[1200px] flex-col items-center justify-between gap-4 px-6 py-6 text-sm text-muted-foreground md:flex-row">
+        <div
+          className="border-t"
+          style={{
+            borderColor: "color-mix(in oklab, var(--theme-footer-text) 15%, transparent)",
+          }}
+        >
+          <div className="mx-auto flex max-w-[1200px] flex-col items-center justify-between gap-4 px-6 py-6 text-sm opacity-75 md:flex-row">
             <span>
               © {new Date().getFullYear()} {storeName}. Tüm hakları saklıdır.
             </span>

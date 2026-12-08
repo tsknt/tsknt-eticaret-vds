@@ -31,7 +31,10 @@ function isCategoryMegaNode(item: NavigationNode): boolean {
 
 export function StoreLayout({ children }: { children: ReactNode }) {
   const theme = useStoreTheme();
-  const css = `:root{${varsToCss(themeVars(theme))}}body{font-family:var(--theme-font-body)}h1,h2,h3,h4{font-family:var(--theme-font-heading)}`;
+  const headingTransformCss = theme.layout.headingUppercase
+    ? ";text-transform:var(--theme-heading-transform,uppercase)"
+    : "";
+  const css = `:root{${varsToCss(themeVars(theme))}}html{font-size:var(--theme-font-scale,100%)}body{font-family:var(--theme-font-body)}h1,h2,h3,h4{font-family:var(--theme-font-heading)${headingTransformCss}}`;
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
       <style dangerouslySetInnerHTML={{ __html: css }} />
@@ -61,7 +64,12 @@ function StoreWhatsAppFloating() {
 function AnnouncementBar() {
   const { data } = useStoreSettings();
   return (
-    <div className="bg-primary text-primary-foreground">
+    <div
+      style={{
+        backgroundColor: "var(--theme-announcement-bg)",
+        color: "var(--theme-announcement-text)",
+      }}
+    >
       <div className="container-store flex h-9 items-center justify-between text-xs">
         <div className="hidden items-center gap-5 md:flex">
           {data?.contact_phone && (
@@ -145,7 +153,9 @@ function StoreHeader() {
 
   const storeName = normalizeStoreName(settings?.store_name);
   const headerLogoHeight = normalizeHomepage(settings?.homepage_config).header_logo_height;
-  const leftLogo = useStoreTheme().layout.headerStyle === "left-logo-search";
+  const theme = useStoreTheme();
+  const leftLogo = theme.layout.headerStyle === "left-logo-search";
+  const stickyHeader = theme.layout.stickyHeader;
   const activeMega = roots.find((item) => item.id === megaOpen);
   const isCategoriesMega = activeMega ? isCategoryMegaNode(activeMega) : false;
 
@@ -212,9 +222,15 @@ function StoreHeader() {
   return (
     <header
       className={cn(
-        "sticky top-0 z-40 border-b bg-background/95 backdrop-blur transition-shadow",
-        scrolled && "shadow-sm",
+        stickyHeader ? "sticky top-0" : "relative",
+        "z-40 border-b transition-shadow",
+        stickyHeader && scrolled && "shadow-sm",
       )}
+      style={{
+        backgroundColor: "var(--theme-header-bg)",
+        color: "var(--theme-header-text)",
+        borderColor: "color-mix(in oklab, var(--theme-header-text) 14%, transparent)",
+      }}
       onMouseLeave={() => setMegaOpen(null)}
     >
       {leftLogo ? (
@@ -232,7 +248,12 @@ function StoreHeader() {
             </button>
             {icons}
           </div>
-          <nav className="container-store hidden h-11 items-center gap-7 border-t lg:flex">
+          <nav
+            className="container-store hidden h-11 items-center gap-7 border-t lg:flex"
+            style={{
+              borderColor: "color-mix(in oklab, var(--theme-header-text) 14%, transparent)",
+            }}
+          >
             {roots.map((item) => {
               const hasMega =
                 item.children.length > 0 ||
@@ -244,8 +265,11 @@ function StoreHeader() {
                   onMouseEnter={() => setMegaOpen(hasMega ? item.id : null)}
                   className="relative flex h-full items-center"
                 >
-                  <MenuLink item={item} className="flex items-center gap-1" />
-                  {hasMega && <ChevronDown className="ml-0.5 h-3.5 w-3.5 text-muted-foreground" />}
+                  <MenuLink
+                    item={item}
+                    className="flex items-center gap-1 transition-opacity hover:opacity-75"
+                  />
+                  {hasMega && <ChevronDown className="ml-0.5 h-3.5 w-3.5 opacity-70" />}
                 </div>
               );
             })}
@@ -277,9 +301,9 @@ function StoreHeader() {
                 >
                   <MenuLink
                     item={item}
-                    className="flex items-center gap-1 text-base font-medium transition-colors hover:text-muted-foreground"
+                    className="flex items-center gap-1 text-base font-medium transition-opacity hover:opacity-75"
                   />
-                  {hasMega && <ChevronDown className="ml-1 h-3.5 w-3.5 text-muted-foreground" />}
+                  {hasMega && <ChevronDown className="ml-1 h-3.5 w-3.5 opacity-70" />}
                 </div>
               );
             })}
@@ -289,7 +313,7 @@ function StoreHeader() {
       )}
 
       {activeMega && (
-        <div className="absolute inset-x-0 top-full hidden border-b bg-background shadow-xl lg:block">
+        <div className="absolute inset-x-0 top-full hidden border-b bg-background text-foreground shadow-xl lg:block">
           {isCategoriesMega ? (
             <div className="container-store py-8">
               <div className="grid grid-cols-[260px_minmax(0,1fr)] gap-8">

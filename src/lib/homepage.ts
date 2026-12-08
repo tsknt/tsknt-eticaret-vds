@@ -20,6 +20,23 @@ export type HomepageConfig = {
   seo_meta_description: string;
   blog_section_title: string;
   catalog_label: string;
+  /** Newsletter popup */
+  newsletterPopupEnabled: boolean;
+  newsletterPopupTitle: string;
+  newsletterPopupDescription: string;
+  newsletterPopupImageUrl: string;
+  newsletterPopupButtonText: string;
+  newsletterPopupDismissLabel: string;
+  /** Live sales notification */
+  salesNotificationEnabled: boolean;
+  salesNotificationTitle: string;
+  salesNotificationInterval: number;
+  /** Cookie consent */
+  cookieConsentEnabled: boolean;
+  cookieConsentText: string;
+  cookieConsentPolicyLabel: string;
+  cookieConsentPolicyUrl: string;
+  cookieConsentButtonText: string;
   email_templates?: unknown;
 };
 
@@ -45,6 +62,20 @@ export const DEFAULT_HOMEPAGE: HomepageConfig = {
   seo_meta_description: "Mağazamızdaki en yeni ürünleri ve çözümleri keşfedin.",
   blog_section_title: "Blog & Haberler",
   catalog_label: "Ürünler",
+  newsletterPopupEnabled: false,
+  newsletterPopupTitle: "İlk alışverişinize %10 indirim",
+  newsletterPopupDescription: "Yeni ürünler ve kampanyalardan ilk siz haberdar olun.",
+  newsletterPopupImageUrl: "",
+  newsletterPopupButtonText: "Abone Ol",
+  newsletterPopupDismissLabel: "Bir daha gösterme",
+  salesNotificationEnabled: false,
+  salesNotificationTitle: "az önce satın aldı",
+  salesNotificationInterval: 20,
+  cookieConsentEnabled: true,
+  cookieConsentText: "Deneyiminizi iyileştirmek ve alışveriş deneyiminizi kişiselleştirmek için çerezleri kullanıyoruz.",
+  cookieConsentPolicyLabel: "Gizlilik Politikası",
+  cookieConsentPolicyUrl: "/sayfa/gizlilik-politikasi",
+  cookieConsentButtonText: "Kabul Et",
 };
 
 const record = (value: unknown): Record<string, unknown> =>
@@ -54,6 +85,11 @@ const logoHeight = (value: unknown, fallback: number) => {
   if (value === null || value === undefined || value === "") return fallback;
   const n = Number(value);
   return Number.isFinite(n) ? Math.min(120, Math.max(24, Math.round(n))) : fallback;
+};
+const flag = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback);
+const intervalSeconds = (value: unknown, fallback: number) => {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.min(120, Math.max(10, Math.round(n))) : fallback;
 };
 
 /** Keeps stored homepage copy complete and restricts the product rail to the two Hongo layouts. */
@@ -82,6 +118,23 @@ export function normalizeHomepage(raw: unknown): HomepageConfig {
     seo_meta_description: text(r["seo_meta_description"], DEFAULT_HOMEPAGE.seo_meta_description),
     blog_section_title: text(r["blog_section_title"], DEFAULT_HOMEPAGE.blog_section_title),
     catalog_label: text(r["catalog_label"], DEFAULT_HOMEPAGE.catalog_label),
+    newsletterPopupEnabled: flag(r["newsletterPopupEnabled"], DEFAULT_HOMEPAGE.newsletterPopupEnabled),
+    newsletterPopupTitle: text(r["newsletterPopupTitle"], DEFAULT_HOMEPAGE.newsletterPopupTitle),
+    newsletterPopupDescription: text(r["newsletterPopupDescription"], DEFAULT_HOMEPAGE.newsletterPopupDescription),
+    newsletterPopupImageUrl:
+      typeof r["newsletterPopupImageUrl"] === "string"
+        ? r["newsletterPopupImageUrl"].trim()
+        : DEFAULT_HOMEPAGE.newsletterPopupImageUrl,
+    newsletterPopupButtonText: text(r["newsletterPopupButtonText"], DEFAULT_HOMEPAGE.newsletterPopupButtonText),
+    newsletterPopupDismissLabel: text(r["newsletterPopupDismissLabel"], DEFAULT_HOMEPAGE.newsletterPopupDismissLabel),
+    salesNotificationEnabled: flag(r["salesNotificationEnabled"], DEFAULT_HOMEPAGE.salesNotificationEnabled),
+    salesNotificationTitle: text(r["salesNotificationTitle"], DEFAULT_HOMEPAGE.salesNotificationTitle),
+    salesNotificationInterval: intervalSeconds(r["salesNotificationInterval"], DEFAULT_HOMEPAGE.salesNotificationInterval),
+    cookieConsentEnabled: flag(r["cookieConsentEnabled"], DEFAULT_HOMEPAGE.cookieConsentEnabled),
+    cookieConsentText: text(r["cookieConsentText"], DEFAULT_HOMEPAGE.cookieConsentText),
+    cookieConsentPolicyLabel: text(r["cookieConsentPolicyLabel"], DEFAULT_HOMEPAGE.cookieConsentPolicyLabel),
+    cookieConsentPolicyUrl: text(r["cookieConsentPolicyUrl"], DEFAULT_HOMEPAGE.cookieConsentPolicyUrl),
+    cookieConsentButtonText: text(r["cookieConsentButtonText"], DEFAULT_HOMEPAGE.cookieConsentButtonText),
   };
 }
 
