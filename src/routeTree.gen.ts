@@ -25,6 +25,7 @@ import { Route as TrackOrderRouteImport } from './routes/track-order'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminAppearanceRouteImport } from './routes/admin.appearance'
 import { Route as AdminAyarlarRouteImport } from './routes/admin.ayarlar'
+import { Route as AdminBundleKampanyalarRouteImport } from './routes/admin.bundle-kampanyalar'
 import { Route as AdminCategoriesRouteImport } from './routes/admin.categories'
 import { Route as AdminEntegrasyonlarRouteImport } from './routes/admin.entegrasyonlar'
 import { Route as AdminImportExportRouteImport } from './routes/admin.import-export'
@@ -132,6 +133,11 @@ const AdminAppearanceRoute = AdminAppearanceRouteImport.update({
 const AdminAyarlarRoute = AdminAyarlarRouteImport.update({
   id: '/ayarlar',
   path: '/ayarlar',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminBundleKampanyalarRoute = AdminBundleKampanyalarRouteImport.update({
+  id: '/bundle-kampanyalar',
+  path: '/bundle-kampanyalar',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminCategoriesRoute = AdminCategoriesRouteImport.update({
@@ -294,6 +300,7 @@ export interface FileRoutesByFullPath {
   '/track-order': typeof TrackOrderRoute
   '/admin/appearance': typeof AdminAppearanceRoute
   '/admin/ayarlar': typeof AdminAyarlarRoute
+  '/admin/bundle-kampanyalar': typeof AdminBundleKampanyalarRoute
   '/admin/categories': typeof AdminCategoriesRoute
   '/admin/entegrasyonlar': typeof AdminEntegrasyonlarRoute
   '/admin/import-export': typeof AdminImportExportRoute
@@ -339,6 +346,7 @@ export interface FileRoutesByTo {
   '/track-order': typeof TrackOrderRoute
   '/admin/appearance': typeof AdminAppearanceRoute
   '/admin/ayarlar': typeof AdminAyarlarRoute
+  '/admin/bundle-kampanyalar': typeof AdminBundleKampanyalarRoute
   '/admin/categories': typeof AdminCategoriesRoute
   '/admin/entegrasyonlar': typeof AdminEntegrasyonlarRoute
   '/admin/import-export': typeof AdminImportExportRoute
@@ -386,6 +394,7 @@ export interface FileRoutesById {
   '/track-order': typeof TrackOrderRoute
   '/admin/appearance': typeof AdminAppearanceRoute
   '/admin/ayarlar': typeof AdminAyarlarRoute
+  '/admin/bundle-kampanyalar': typeof AdminBundleKampanyalarRoute
   '/admin/categories': typeof AdminCategoriesRoute
   '/admin/entegrasyonlar': typeof AdminEntegrasyonlarRoute
   '/admin/import-export': typeof AdminImportExportRoute
@@ -434,6 +443,7 @@ export interface FileRouteTypes {
     | '/track-order'
     | '/admin/appearance'
     | '/admin/ayarlar'
+    | '/admin/bundle-kampanyalar'
     | '/admin/categories'
     | '/admin/entegrasyonlar'
     | '/admin/import-export'
@@ -479,6 +489,7 @@ export interface FileRouteTypes {
     | '/track-order'
     | '/admin/appearance'
     | '/admin/ayarlar'
+    | '/admin/bundle-kampanyalar'
     | '/admin/categories'
     | '/admin/entegrasyonlar'
     | '/admin/import-export'
@@ -525,6 +536,7 @@ export interface FileRouteTypes {
     | '/track-order'
     | '/admin/appearance'
     | '/admin/ayarlar'
+    | '/admin/bundle-kampanyalar'
     | '/admin/categories'
     | '/admin/entegrasyonlar'
     | '/admin/import-export'
@@ -695,6 +707,13 @@ declare module '@tanstack/react-router' {
       path: '/ayarlar'
       fullPath: '/admin/ayarlar'
       preLoaderRoute: typeof AdminAyarlarRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/bundle-kampanyalar': {
+      id: '/admin/bundle-kampanyalar'
+      path: '/bundle-kampanyalar'
+      fullPath: '/admin/bundle-kampanyalar'
+      preLoaderRoute: typeof AdminBundleKampanyalarRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/categories': {
@@ -899,6 +918,7 @@ declare module '@tanstack/react-router' {
 interface AdminRouteChildren {
   AdminAppearanceRoute: typeof AdminAppearanceRoute
   AdminAyarlarRoute: typeof AdminAyarlarRoute
+  AdminBundleKampanyalarRoute: typeof AdminBundleKampanyalarRoute
   AdminCategoriesRoute: typeof AdminCategoriesRoute
   AdminEntegrasyonlarRoute: typeof AdminEntegrasyonlarRoute
   AdminImportExportRoute: typeof AdminImportExportRoute
@@ -922,6 +942,7 @@ interface AdminRouteChildren {
 const AdminRouteChildren: AdminRouteChildren = {
   AdminAppearanceRoute: AdminAppearanceRoute,
   AdminAyarlarRoute: AdminAyarlarRoute,
+  AdminBundleKampanyalarRoute: AdminBundleKampanyalarRoute,
   AdminCategoriesRoute: AdminCategoriesRoute,
   AdminEntegrasyonlarRoute: AdminEntegrasyonlarRoute,
   AdminImportExportRoute: AdminImportExportRoute,

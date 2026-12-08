@@ -6,6 +6,7 @@ import { useCart } from "@/lib/cart";
 import { lineKey, orderItem } from "@/lib/cart-math";
 import { getCartDiscounts, getCartGifts, useStoreSettings } from "@/lib/store-data";
 import { campaignDiscountLabel } from "@/lib/campaigns";
+import { calculateCartBundleDiscounts, normalizeBundles } from "@/lib/bundles";
 import { formatTRY } from "@/lib/format";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -29,6 +30,20 @@ export function CartDrawer() {
   });
   const pricedSubtotal = discounts?.subtotal ?? subtotal;
   const campaignDiscount = discounts?.campaign_discount ?? 0;
+  const bundles = useMemo(
+    () =>
+      normalizeBundles(
+        (settings?.homepage_config as Record<string, unknown> | null | undefined)?.[
+          "product_bundles"
+        ],
+      ),
+    [settings?.homepage_config],
+  );
+  const bundleDiscounts = useMemo(
+    () => calculateCartBundleDiscounts(bundles, lines),
+    [bundles, lines],
+  );
+  const effectiveSubtotal = Math.max(0, pricedSubtotal - campaignDiscount - bundleDiscounts.totalDiscount);
   const threshold = Number(settings?.free_shipping_threshold ?? 0);
   const left = Math.max(0, threshold - pricedSubtotal);
   const pct = threshold > 0 ? Math.min(100, (pricedSubtotal / threshold) * 100) : 100;
@@ -159,6 +174,14 @@ export function CartDrawer() {
                 <span className="shrink-0">−{formatTRY(campaignDiscount)}</span>
               </div>
             )}
+            {bundleDiscounts.appliedBundles.map((b) => (
+              <div key={b.id} className="flex justify-between gap-3 text-sm text-sale">
+                <span className="truncate">
+                  {b.badgeText} ({b.title})
+                </span>
+                <span className="shrink-0">−{formatTRY(b.discount)}</span>
+              </div>
+            ))}
             {gifts.map((gift) => (
               <div
                 key={`${gift.campaign_id}-${gift.product_id}`}
@@ -177,7 +200,7 @@ export function CartDrawer() {
             ))}
             <div className="mb-2 flex justify-between border-t pt-2 text-base font-semibold">
               <span>Ödenecek ara toplam</span>
-              <span>{formatTRY(pricedSubtotal - campaignDiscount)}</span>
+              <span>{formatTRY(effectiveSubtotal)}</span>
             </div>
             <Button
               asChild

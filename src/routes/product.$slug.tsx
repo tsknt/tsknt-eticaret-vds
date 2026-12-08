@@ -13,6 +13,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, RotateCcw, ShieldCheck, Truck } from "lucide-react";
 import { StoreLayout } from "@/components/store/StoreLayout";
 import { VariantPicker } from "@/components/store/VariantPicker";
+import { ProductBundlesSection } from "@/components/store/ProductBundlesSection";
 import { ProductCard } from "@/components/store/ProductCard";
 import { productQuery, productsQuery, useStoreSettings, totalStock } from "@/lib/store-data";
 import { discountPercent } from "@/lib/catalog";
@@ -175,6 +176,8 @@ function ProductPage() {
               <div className="mt-6 flex items-center gap-3 bg-stone px-6 py-5 text-sm"><ShieldCheck className="h-5 w-5 shrink-0" strokeWidth={1.5} />256-bit SSL ve 3D Secure ile güvenli ödeme</div>
             </div>
           </div>
+
+          <ProductBundlesSection productId={product.id} />
 
           <Tabs defaultValue="desc" className="mt-20">
             <TabsList className="h-auto w-full justify-center gap-8 rounded-none border-b bg-transparent p-0">
