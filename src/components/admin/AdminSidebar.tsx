@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   Building2,
   Boxes,
+  Gift,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -73,6 +74,7 @@ export const ADMIN_NAV_GROUPS: readonly {
       { title: "Kampanya & Kuponlar", url: "/admin/kuponlar", icon: TicketPercent, permission: "marketing" },
       { title: "Sepet Kampanyaları", url: "/admin/kampanyalar", icon: BadgePercent, permission: "marketing" },
       { title: "Paket Kampanyalar", url: "/admin/bundle-kampanyalar", icon: Boxes, permission: "marketing" },
+      { title: "Kasa Önü Fırsatları", url: "/admin/kasa-onu", icon: Gift, permission: "marketing" },
       { title: "Terk Edilmiş Sepetler", url: "/admin/terk-edilen-sepetler", icon: ShoppingBag, permission: "abandoned" },
       { title: "Vitrin Yönetimi", url: "/admin/vitrin", icon: GalleryHorizontal, permission: "storefront" },
       { title: "Menü Yönetimi", url: "/admin/menus", icon: Menu, permission: "menus" },

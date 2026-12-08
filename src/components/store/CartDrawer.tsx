@@ -8,6 +8,7 @@ import { getCartDiscounts, getCartGifts, useStoreSettings } from "@/lib/store-da
 import { campaignDiscountLabel } from "@/lib/campaigns";
 import { calculateCartBundleDiscounts, normalizeBundles } from "@/lib/bundles";
 import { formatTRY } from "@/lib/format";
+import { CheckoutUpsellBox } from "@/components/store/CheckoutUpsellBox";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -86,7 +87,8 @@ export function CartDrawer() {
               </Button>
             </div>
           ) : (
-            <ul className="space-y-5">
+            <>
+              <ul className="space-y-5">
               {lines.map((l) => (
                 <li key={lineKey(l)} className="flex gap-4">
                   <Link
@@ -156,7 +158,9 @@ export function CartDrawer() {
                   </div>
                 </li>
               ))}
-            </ul>
+              </ul>
+              <CheckoutUpsellBox cartSubtotal={pricedSubtotal} variant="drawer" className="mt-6" />
+            </>
           )}
         </div>
         {lines.length > 0 && (

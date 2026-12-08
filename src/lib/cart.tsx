@@ -1,6 +1,6 @@
 import { createContext, type Context, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { addLine, cartCount, cartSubtotal, lineKey, setQty as setLineQty, type CartLine } from "./cart-math";
+import { addLine, applyCheckoutUpsellPriceGuard, cartCount, cartSubtotal, lineKey, setQty as setLineQty, type CartLine } from "./cart-math";
 
 type Ctx = {
   lines: CartLine[]; count: number; subtotal: number;
@@ -27,6 +27,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, []);
   useEffect(() => { if (ready) localStorage.setItem("cart", JSON.stringify(lines)); }, [lines, ready]);
   useEffect(() => { if (ready) localStorage.setItem("favorites", JSON.stringify(favorites)); }, [favorites, ready]);
+  // Checkout upsell lines lose their special price as soon as the qualifying cart
+  // drops below the offer's minimum total (and get it back once it rises again).
+  useEffect(() => {
+    if (!ready) return;
+    setLines((ls) => applyCheckoutUpsellPriceGuard(ls));
+  }, [lines, ready]);
 
   const add = useCallback((l: CartLine) => { setLines((ls) => addLine(ls, l)); setDrawerOpen(true); }, []);
   const setQty = useCallback((id: string, q: number) =>

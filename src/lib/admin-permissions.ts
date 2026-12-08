@@ -85,7 +85,12 @@ export function adminPermissionForPath(pathname: string): AdminPermission | null
     return "catalog";
   if (path === "/admin/siparisler") return "orders";
   if (path === "/admin/musteriler" || path === "/admin/kurumsal-fiyat") return "customers";
-  if (path === "/admin/kuponlar" || path === "/admin/kampanyalar" || path === "/admin/bundle-kampanyalar")
+  if (
+    path === "/admin/kuponlar" ||
+    path === "/admin/kampanyalar" ||
+    path === "/admin/bundle-kampanyalar" ||
+    path === "/admin/kasa-onu"
+  )
     return "marketing";
   if (path === "/admin/terk-edilen-sepetler") return "abandoned";
   if (path === "/admin/vitrin") return "storefront";

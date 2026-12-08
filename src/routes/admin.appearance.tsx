@@ -134,11 +134,18 @@ function AppearancePage() {
   const save = useMutation({
     mutationFn: async () => {
       if (!settings) throw new Error("Mağaza ayarları bulunamadı");
+      // Keep config keys this screen does not edit (bundles, checkout upsells, payment settings…).
+      const rawHomepage =
+        settings.homepage_config &&
+        typeof settings.homepage_config === "object" &&
+        !Array.isArray(settings.homepage_config)
+          ? (settings.homepage_config as Record<string, unknown>)
+          : {};
       const { error } = await supabase
         .from("store_settings")
         .update({
           theme_config: theme as unknown as NonNullable<Json>,
-          homepage_config: homepage as unknown as NonNullable<Json>,
+          homepage_config: { ...rawHomepage, ...homepage } as unknown as NonNullable<Json>,
           homepage_sections: sections as unknown as Json,
         })
         .eq("id", settings.id);

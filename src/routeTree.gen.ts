@@ -30,6 +30,7 @@ import { Route as AdminCategoriesRouteImport } from './routes/admin.categories'
 import { Route as AdminEntegrasyonlarRouteImport } from './routes/admin.entegrasyonlar'
 import { Route as AdminImportExportRouteImport } from './routes/admin.import-export'
 import { Route as AdminKampanyalarRouteImport } from './routes/admin.kampanyalar'
+import { Route as AdminKasaOnuRouteImport } from './routes/admin.kasa-onu'
 import { Route as AdminKullanicilarRouteImport } from './routes/admin.kullanicilar'
 import { Route as AdminKuponlarRouteImport } from './routes/admin.kuponlar'
 import { Route as AdminKurumsalFiyatRouteImport } from './routes/admin.kurumsal-fiyat'
@@ -158,6 +159,11 @@ const AdminImportExportRoute = AdminImportExportRouteImport.update({
 const AdminKampanyalarRoute = AdminKampanyalarRouteImport.update({
   id: '/kampanyalar',
   path: '/kampanyalar',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminKasaOnuRoute = AdminKasaOnuRouteImport.update({
+  id: '/kasa-onu',
+  path: '/kasa-onu',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminKullanicilarRoute = AdminKullanicilarRouteImport.update({
@@ -305,6 +311,7 @@ export interface FileRoutesByFullPath {
   '/admin/entegrasyonlar': typeof AdminEntegrasyonlarRoute
   '/admin/import-export': typeof AdminImportExportRoute
   '/admin/kampanyalar': typeof AdminKampanyalarRoute
+  '/admin/kasa-onu': typeof AdminKasaOnuRoute
   '/admin/kullanicilar': typeof AdminKullanicilarRoute
   '/admin/kuponlar': typeof AdminKuponlarRoute
   '/admin/kurumsal-fiyat': typeof AdminKurumsalFiyatRoute
@@ -351,6 +358,7 @@ export interface FileRoutesByTo {
   '/admin/entegrasyonlar': typeof AdminEntegrasyonlarRoute
   '/admin/import-export': typeof AdminImportExportRoute
   '/admin/kampanyalar': typeof AdminKampanyalarRoute
+  '/admin/kasa-onu': typeof AdminKasaOnuRoute
   '/admin/kullanicilar': typeof AdminKullanicilarRoute
   '/admin/kuponlar': typeof AdminKuponlarRoute
   '/admin/kurumsal-fiyat': typeof AdminKurumsalFiyatRoute
@@ -399,6 +407,7 @@ export interface FileRoutesById {
   '/admin/entegrasyonlar': typeof AdminEntegrasyonlarRoute
   '/admin/import-export': typeof AdminImportExportRoute
   '/admin/kampanyalar': typeof AdminKampanyalarRoute
+  '/admin/kasa-onu': typeof AdminKasaOnuRoute
   '/admin/kullanicilar': typeof AdminKullanicilarRoute
   '/admin/kuponlar': typeof AdminKuponlarRoute
   '/admin/kurumsal-fiyat': typeof AdminKurumsalFiyatRoute
@@ -448,6 +457,7 @@ export interface FileRouteTypes {
     | '/admin/entegrasyonlar'
     | '/admin/import-export'
     | '/admin/kampanyalar'
+    | '/admin/kasa-onu'
     | '/admin/kullanicilar'
     | '/admin/kuponlar'
     | '/admin/kurumsal-fiyat'
@@ -494,6 +504,7 @@ export interface FileRouteTypes {
     | '/admin/entegrasyonlar'
     | '/admin/import-export'
     | '/admin/kampanyalar'
+    | '/admin/kasa-onu'
     | '/admin/kullanicilar'
     | '/admin/kuponlar'
     | '/admin/kurumsal-fiyat'
@@ -541,6 +552,7 @@ export interface FileRouteTypes {
     | '/admin/entegrasyonlar'
     | '/admin/import-export'
     | '/admin/kampanyalar'
+    | '/admin/kasa-onu'
     | '/admin/kullanicilar'
     | '/admin/kuponlar'
     | '/admin/kurumsal-fiyat'
@@ -744,6 +756,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminKampanyalarRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/kasa-onu': {
+      id: '/admin/kasa-onu'
+      path: '/kasa-onu'
+      fullPath: '/admin/kasa-onu'
+      preLoaderRoute: typeof AdminKasaOnuRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/kullanicilar': {
       id: '/admin/kullanicilar'
       path: '/kullanicilar'
@@ -923,6 +942,7 @@ interface AdminRouteChildren {
   AdminEntegrasyonlarRoute: typeof AdminEntegrasyonlarRoute
   AdminImportExportRoute: typeof AdminImportExportRoute
   AdminKampanyalarRoute: typeof AdminKampanyalarRoute
+  AdminKasaOnuRoute: typeof AdminKasaOnuRoute
   AdminKullanicilarRoute: typeof AdminKullanicilarRoute
   AdminKuponlarRoute: typeof AdminKuponlarRoute
   AdminKurumsalFiyatRoute: typeof AdminKurumsalFiyatRoute
@@ -947,6 +967,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminEntegrasyonlarRoute: AdminEntegrasyonlarRoute,
   AdminImportExportRoute: AdminImportExportRoute,
   AdminKampanyalarRoute: AdminKampanyalarRoute,
+  AdminKasaOnuRoute: AdminKasaOnuRoute,
   AdminKullanicilarRoute: AdminKullanicilarRoute,
   AdminKuponlarRoute: AdminKuponlarRoute,
   AdminKurumsalFiyatRoute: AdminKurumsalFiyatRoute,

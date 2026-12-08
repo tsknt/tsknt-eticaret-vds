@@ -34,6 +34,7 @@ import { cn } from "@/lib/utils";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { RichText } from "@/components/store/RichText";
+import { CheckoutUpsellBox } from "@/components/store/CheckoutUpsellBox";
 import { BankAccountList } from "@/components/store/BankAccountList";
 import { normalizeBankAccounts } from "@/lib/bank-accounts";
 import { digitsOnly, invoiceValidationError, type InvoiceType } from "@/lib/invoice";
@@ -747,6 +748,7 @@ function CheckoutPage() {
           </section>
         </div>
         <aside className="h-fit bg-stone p-7 lg:sticky lg:top-28">
+          <CheckoutUpsellBox cartSubtotal={pricedSubtotal} variant="checkout" className="mb-5" />
           <h2 className="mb-5 text-sm font-bold uppercase tracking-wider">Sipariş özeti</h2>
           <ul className="space-y-4">
             {lines.map((l) => (
@@ -768,11 +770,19 @@ function CheckoutPage() {
                   <p className="text-xs text-muted-foreground">
                     {l.variantLabel ?? [l.colorName, l.size].filter(Boolean).join(" / ")}
                   </p>
-                  {l.basePrice != null && l.price < l.basePrice && (
+                  {l.checkoutUpsell && l.price < l.checkoutUpsell.listPrice ? (
                     <p className="text-xs text-sale">
-                      Toptan birim: {formatTRY(l.price)} · Liste:{" "}
-                      <span className="line-through">{formatTRY(l.basePrice)}</span>
+                      Kasa önü fiyatı: {formatTRY(l.price)} · Liste:{" "}
+                      <span className="line-through">{formatTRY(l.checkoutUpsell.listPrice)}</span>
                     </p>
+                  ) : (
+                    l.basePrice != null &&
+                    l.price < l.basePrice && (
+                      <p className="text-xs text-sale">
+                        Toptan birim: {formatTRY(l.price)} · Liste:{" "}
+                        <span className="line-through">{formatTRY(l.basePrice)}</span>
+                      </p>
+                    )
                   )}
                   {(l.moq ?? 1) > 1 && (
                     <p className="text-xs text-muted-foreground">Minimum sipariş: {l.moq} adet</p>

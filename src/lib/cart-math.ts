@@ -3,6 +3,14 @@ import { calculateTieredUnitPrice, resolveEffectiveUnitPrice } from "@/lib/prici
 
 export const SHIPPING_FEE = 79.9;
 
+/** Discounted checkout-upsell price attached to the cart line added from the upsell box. */
+export type CheckoutUpsellCartMeta = {
+  offerId: string;
+  listPrice: number;
+  upsellPrice: number;
+  minCartTotal: number;
+};
+
 export type CartLine = {
   variantId: string | null;
   productId: string;
@@ -29,6 +37,8 @@ export type CartLine = {
   badgeLabel?: string | null;
   customerDiscountPercent?: number;
   specialProductPrice?: number | null;
+  /** Set when the line was added from a checkout upsell box. */
+  checkoutUpsell?: CheckoutUpsellCartMeta;
 };
 
 export const cartSubtotal = (lines: CartLine[]) =>
@@ -129,3 +139,32 @@ export function couponDiscount(subtotal: number, c: CouponRule) {
     return Math.round(subtotal * Math.min(c.discount_value, 100)) / 100;
   return Math.min(c.discount_value, subtotal);
 }
+
+/**
+ * Protects the checkout upsell price: an upsell line keeps its special price only
+ * while the rest of the cart (the items that qualified for the offer) is still at
+ * or above the offer's minimum cart total. If the customer drops below the
+ * threshold the line falls back to its list price; it is re-applied when the cart
+ * climbs back over the threshold.
+ */
+export function applyCheckoutUpsellPriceGuard(lines: CartLine[]): CartLine[] {
+  if (!lines.some((line) => line.checkoutUpsell)) return lines;
+
+  const regularSubtotal = lines.reduce(
+    (sum, line) => (line.checkoutUpsell ? sum : sum + line.price * line.quantity),
+    0,
+  );
+
+  let changed = false;
+  const next = lines.map((line) => {
+    const meta = line.checkoutUpsell;
+    if (!meta) return line;
+    const targetPrice = regularSubtotal >= meta.minCartTotal ? meta.upsellPrice : meta.listPrice;
+    if (Math.abs(line.price - targetPrice) < 0.005) return line;
+    changed = true;
+    return { ...line, price: targetPrice };
+  });
+
+  return changed ? next : lines;
+}
+
