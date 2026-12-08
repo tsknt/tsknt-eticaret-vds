@@ -3,12 +3,12 @@ import { useState } from "react";
 import { Eye, Heart, SlidersHorizontal, ShoppingBag } from "lucide-react";
 import { useCart } from "@/lib/cart";
 import { productPriceRange, uniqueColors, uniqueSizes, useStoreSettings, type StoreProduct } from "@/lib/store-data";
-import { applyB2BDiscount, useB2BPricing } from "@/lib/b2b-pricing";
+import { applyB2BDiscount, findSpecialProductPrice, useB2BPricing } from "@/lib/b2b-pricing";
 import { toast } from "sonner";
 import { discountPercent } from "@/lib/catalog";
 import { formatTRY } from "@/lib/format";
 import { splitProductSpecifications } from "@/lib/product-meta";
-import { calculateTieredUnitPrice } from "@/lib/pricing";
+import { calculateTieredUnitPrice, resolveEffectiveUnitPrice } from "@/lib/pricing";
 import { PriceTag, VariantPicker } from "./VariantPicker";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
@@ -33,8 +33,18 @@ export function ProductCard({
   const showSecondImage = cardHover === "second-image" && Boolean(product.images[1]);
 
   const b2bRate = b2b?.discountRate ?? 0;
-  const effectiveBasePrice = applyB2BDiscount(product.base_price, b2bRate);
-  const effectiveCompareAt = b2bRate > 0 ? product.base_price : product.compare_at_price;
+  const specialProductPrice = findSpecialProductPrice(b2b, product.id);
+  const effective = resolveEffectiveUnitPrice({
+    basePrice: product.base_price,
+    tierPrices: product.tier_prices,
+    quantity: Math.max(1, product.min_order_qty ?? 1),
+    customerGroup: b2b?.customerGroup ?? (b2bRate > 0 ? { discountPercent: b2bRate } : null),
+    specialProductPrice,
+  });
+  const effectiveBasePrice = effective.unitPrice;
+  const effectiveCompareAt = effective.isSpecialPrice
+    ? effective.listPrice
+    : product.compare_at_price;
 
   const showSku = (settings?.show_product_sku ?? true) && Boolean(product.sku);
   const off = discountPercent(effectiveBasePrice, effectiveCompareAt);
@@ -55,8 +65,13 @@ export function ProductCard({
       toast.error(product.stock_quantity < 1 ? "Bu ürün tükendi" : `Minimum sipariş adedi: ${minQty} adet`);
       return;
     }
-    const tierBase = calculateTieredUnitPrice(product.base_price, tiers, minQty).unitPrice;
-    const finalUnitPrice = applyB2BDiscount(tierBase, b2bRate);
+    const resolved = resolveEffectiveUnitPrice({
+      basePrice: product.base_price,
+      tierPrices: tiers,
+      quantity: minQty,
+      customerGroup: b2b?.customerGroup ?? (b2bRate > 0 ? { discountPercent: b2bRate } : null),
+      specialProductPrice,
+    });
     add({
       variantId: null,
       productId: product.id,
@@ -65,10 +80,14 @@ export function ProductCard({
       image: product.images[0] ?? null,
       colorName: null,
       size: null,
-      price: finalUnitPrice,
-      basePrice: tierBase,
+      price: resolved.unitPrice,
+      basePrice: product.base_price,
       moq: minQty,
       priceTiers: tiers,
+      isSpecialPrice: resolved.isSpecialPrice,
+      badgeLabel: resolved.badgeLabel,
+      customerDiscountPercent: b2b?.customerGroup?.discountPercent ?? b2bRate,
+      specialProductPrice,
       quantity: minQty,
       maxStock: product.stock_quantity,
       categoryId: product.category_id,
@@ -121,9 +140,9 @@ export function ProductCard({
             )}
           </div>
         </Link>
-        {b2bRate > 0 ? (
+        {effective.isSpecialPrice ? (
           <span className="absolute left-4 top-4 bg-primary px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-primary-foreground">
-            B2B %{b2bRate}
+            {effective.badgeLabel ?? "Kurumunuza Özel"}
           </span>
         ) : off ? (
           <span className="absolute left-4 top-4 bg-sale px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-sale-foreground">

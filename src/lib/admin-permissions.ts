@@ -84,7 +84,7 @@ export function adminPermissionForPath(pathname: string): AdminPermission | null
   if (/^\/admin\/(products|categories|import-export|entegrasyonlar)(\/|$)/.test(path))
     return "catalog";
   if (path === "/admin/siparisler") return "orders";
-  if (path === "/admin/musteriler") return "customers";
+  if (path === "/admin/musteriler" || path === "/admin/kurumsal-fiyat") return "customers";
   if (path === "/admin/kuponlar" || path === "/admin/kampanyalar") return "marketing";
   if (path === "/admin/terk-edilen-sepetler") return "abandoned";
   if (path === "/admin/vitrin") return "storefront";

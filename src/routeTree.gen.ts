@@ -31,6 +31,7 @@ import { Route as AdminImportExportRouteImport } from './routes/admin.import-exp
 import { Route as AdminKampanyalarRouteImport } from './routes/admin.kampanyalar'
 import { Route as AdminKullanicilarRouteImport } from './routes/admin.kullanicilar'
 import { Route as AdminKuponlarRouteImport } from './routes/admin.kuponlar'
+import { Route as AdminKurumsalFiyatRouteImport } from './routes/admin.kurumsal-fiyat'
 import { Route as AdminMenusRouteImport } from './routes/admin.menus'
 import { Route as AdminMesajlarRouteImport } from './routes/admin.mesajlar'
 import { Route as AdminMusterilerRouteImport } from './routes/admin.musteriler'
@@ -161,6 +162,11 @@ const AdminKullanicilarRoute = AdminKullanicilarRouteImport.update({
 const AdminKuponlarRoute = AdminKuponlarRouteImport.update({
   id: '/kuponlar',
   path: '/kuponlar',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminKurumsalFiyatRoute = AdminKurumsalFiyatRouteImport.update({
+  id: '/kurumsal-fiyat',
+  path: '/kurumsal-fiyat',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminMenusRoute = AdminMenusRouteImport.update({
@@ -294,6 +300,7 @@ export interface FileRoutesByFullPath {
   '/admin/kampanyalar': typeof AdminKampanyalarRoute
   '/admin/kullanicilar': typeof AdminKullanicilarRoute
   '/admin/kuponlar': typeof AdminKuponlarRoute
+  '/admin/kurumsal-fiyat': typeof AdminKurumsalFiyatRoute
   '/admin/menus': typeof AdminMenusRoute
   '/admin/mesajlar': typeof AdminMesajlarRoute
   '/admin/musteriler': typeof AdminMusterilerRoute
@@ -338,6 +345,7 @@ export interface FileRoutesByTo {
   '/admin/kampanyalar': typeof AdminKampanyalarRoute
   '/admin/kullanicilar': typeof AdminKullanicilarRoute
   '/admin/kuponlar': typeof AdminKuponlarRoute
+  '/admin/kurumsal-fiyat': typeof AdminKurumsalFiyatRoute
   '/admin/menus': typeof AdminMenusRoute
   '/admin/mesajlar': typeof AdminMesajlarRoute
   '/admin/musteriler': typeof AdminMusterilerRoute
@@ -384,6 +392,7 @@ export interface FileRoutesById {
   '/admin/kampanyalar': typeof AdminKampanyalarRoute
   '/admin/kullanicilar': typeof AdminKullanicilarRoute
   '/admin/kuponlar': typeof AdminKuponlarRoute
+  '/admin/kurumsal-fiyat': typeof AdminKurumsalFiyatRoute
   '/admin/menus': typeof AdminMenusRoute
   '/admin/mesajlar': typeof AdminMesajlarRoute
   '/admin/musteriler': typeof AdminMusterilerRoute
@@ -431,6 +440,7 @@ export interface FileRouteTypes {
     | '/admin/kampanyalar'
     | '/admin/kullanicilar'
     | '/admin/kuponlar'
+    | '/admin/kurumsal-fiyat'
     | '/admin/menus'
     | '/admin/mesajlar'
     | '/admin/musteriler'
@@ -475,6 +485,7 @@ export interface FileRouteTypes {
     | '/admin/kampanyalar'
     | '/admin/kullanicilar'
     | '/admin/kuponlar'
+    | '/admin/kurumsal-fiyat'
     | '/admin/menus'
     | '/admin/mesajlar'
     | '/admin/musteriler'
@@ -520,6 +531,7 @@ export interface FileRouteTypes {
     | '/admin/kampanyalar'
     | '/admin/kullanicilar'
     | '/admin/kuponlar'
+    | '/admin/kurumsal-fiyat'
     | '/admin/menus'
     | '/admin/mesajlar'
     | '/admin/musteriler'
@@ -727,6 +739,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminKuponlarRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/kurumsal-fiyat': {
+      id: '/admin/kurumsal-fiyat'
+      path: '/kurumsal-fiyat'
+      fullPath: '/admin/kurumsal-fiyat'
+      preLoaderRoute: typeof AdminKurumsalFiyatRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/menus': {
       id: '/admin/menus'
       path: '/menus'
@@ -886,6 +905,7 @@ interface AdminRouteChildren {
   AdminKampanyalarRoute: typeof AdminKampanyalarRoute
   AdminKullanicilarRoute: typeof AdminKullanicilarRoute
   AdminKuponlarRoute: typeof AdminKuponlarRoute
+  AdminKurumsalFiyatRoute: typeof AdminKurumsalFiyatRoute
   AdminMenusRoute: typeof AdminMenusRoute
   AdminMesajlarRoute: typeof AdminMesajlarRoute
   AdminMusterilerRoute: typeof AdminMusterilerRoute
@@ -908,6 +928,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminKampanyalarRoute: AdminKampanyalarRoute,
   AdminKullanicilarRoute: AdminKullanicilarRoute,
   AdminKuponlarRoute: AdminKuponlarRoute,
+  AdminKurumsalFiyatRoute: AdminKurumsalFiyatRoute,
   AdminMenusRoute: AdminMenusRoute,
   AdminMesajlarRoute: AdminMesajlarRoute,
   AdminMusterilerRoute: AdminMusterilerRoute,

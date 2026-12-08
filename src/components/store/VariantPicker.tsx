@@ -5,12 +5,12 @@ import { toast } from "sonner";
 import { useCart } from "@/lib/cart";
 import { trackAddToCart } from "@/lib/analytics";
 import { productPriceRange, variantGroups, variantLabel, type StoreProduct } from "@/lib/store-data";
-import { applyB2BDiscount, useB2BPricing } from "@/lib/b2b-pricing";
+import { applyB2BDiscount, findSpecialProductPrice, useB2BPricing } from "@/lib/b2b-pricing";
 import { formatTRY } from "@/lib/format";
 import { discountPercent } from "@/lib/catalog";
 import { attributeSignature, matchesAttributes, type VariantAttributes } from "@/lib/variant-attributes";
 import { resolveB2BUnitPrice, splitProductSpecifications, type PriceTier } from "@/lib/product-meta";
-import { calculateTieredUnitPrice } from "@/lib/pricing";
+import { resolveEffectiveUnitPrice } from "@/lib/pricing";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -68,11 +68,18 @@ export function VariantPicker({ product, onAdded, detailed = false, moq, priceTi
     : variant
       ? variant.price_override ?? product.base_price
       : range?.min ?? product.base_price;
-  const { unitPrice: tierPrice, activeTier } = calculateTieredUnitPrice(basePrice, tiers, qty);
-  const price = applyB2BDiscount(tierPrice, b2bRate);
-  const activeTierMinQty = activeTier?.minQty ?? null;
-  const compareAt = b2bRate > 0
-    ? tierPrice
+  const specialProductPrice = findSpecialProductPrice(b2b, product.id);
+  const effective = resolveEffectiveUnitPrice({
+    basePrice,
+    tierPrices: tiers,
+    quantity: qty,
+    customerGroup: b2b?.customerGroup ?? (b2bRate > 0 ? { discountPercent: b2bRate } : null),
+    specialProductPrice,
+  });
+  const price = effective.unitPrice;
+  const activeTierMinQty = effective.activeTier?.minQty ?? null;
+  const compareAt = effective.isSpecialPrice
+    ? effective.listPrice
     : single
       ? product.compare_at_price
       : variant
@@ -98,7 +105,9 @@ export function VariantPicker({ product, onAdded, detailed = false, moq, priceTi
     if (single) {
       if (stock < 1) { toast.error("Bu ürün tükendi"); return false; }
       add({ variantId: null, productId: product.id, slug: product.slug, title: product.title, image: product.images[0] ?? null,
-        colorName: null, size: null, price, basePrice: tierPrice, moq: minQty, priceTiers: tiers,
+        colorName: null, size: null, price, basePrice, moq: minQty, priceTiers: tiers,
+        isSpecialPrice: effective.isSpecialPrice, badgeLabel: effective.badgeLabel,
+        customerDiscountPercent: b2b?.customerGroup?.discountPercent ?? b2bRate, specialProductPrice,
         quantity: qty, maxStock: stock, categoryId: product.category_id });
       trackAddToCart(analyticsProduct, qty);
       onAdded?.();
@@ -116,7 +125,9 @@ export function VariantPicker({ product, onAdded, detailed = false, moq, priceTi
       image: variant.image_url ?? product.images[0] ?? null,
       colorName: variant.color_name, size: variant.size,
       variantLabel: variantLabel(variant), attributes: variant.attributes,
-      price, basePrice: tierPrice, moq: minQty, priceTiers: tiers,
+      price, basePrice, moq: minQty, priceTiers: tiers,
+      isSpecialPrice: effective.isSpecialPrice, badgeLabel: effective.badgeLabel,
+      customerDiscountPercent: b2b?.customerGroup?.discountPercent ?? b2bRate, specialProductPrice,
       quantity: qty, maxStock: stock, categoryId: product.category_id,
     });
     trackAddToCart({ ...analyticsProduct, id: `${analyticsProduct.id}_${attributeSignature(variant.attributes)}` }, qty);
@@ -128,10 +139,16 @@ export function VariantPicker({ product, onAdded, detailed = false, moq, priceTi
   return (
     <div className="space-y-6">
       <div>
+        {effective.isSpecialPrice && (
+          <span className="mb-1.5 inline-block rounded bg-primary px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-primary-foreground">
+            {effective.badgeLabel ?? "Kurumunuza Özel"}
+          </span>
+        )}
         <PriceTag price={price} compareAt={compareAt} className="text-2xl" />
-        {b2bRate > 0 && (
+        {(b2bRate > 0 || effective.isSpecialPrice) && (
           <p className="mt-1 text-xs font-medium text-primary">
-            {b2b?.groupName ? `${b2b.groupName} • ` : ""}Size Özel %{b2bRate} B2B Cari İskontosu Uygulandı
+            {b2b?.groupName ? `${b2b.groupName} • ` : ""}
+            {specialProductPrice ? "Kurumunuza Özel Net Fiyat Uygulandı" : `Size Özel %${b2bRate} Kurumsal İskonto Uygulandı`}
           </p>
         )}
       </div>

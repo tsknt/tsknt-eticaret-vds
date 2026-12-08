@@ -97,9 +97,14 @@ export function CartDrawer() {
                         Toplam: <span className="font-semibold text-foreground">{formatTRY(l.price * l.quantity)}</span>
                       </p>
                     </div>
-                    {l.basePrice != null && l.price < l.basePrice && (
-                      <p className="text-[11px] text-sale">
-                        Toptan birim fiyat · Liste: <span className="line-through">{formatTRY(l.basePrice)}</span>
+                    {(l.isSpecialPrice || (l.basePrice != null && l.price < l.basePrice)) && (
+                      <p className="text-[11px] text-primary">
+                        {l.badgeLabel ?? "Kurumunuza Özel"}
+                        {l.basePrice != null && l.price < l.basePrice && (
+                          <>
+                            {" "}· Liste: <span className="line-through text-muted-foreground">{formatTRY(l.basePrice)}</span>
+                          </>
+                        )}
                       </p>
                     )}
                     {(l.moq ?? 1) > 1 && (

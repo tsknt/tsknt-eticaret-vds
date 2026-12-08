@@ -17,6 +17,7 @@ import {
   ShoppingBag,
   Plug,
   ShieldCheck,
+  Building2,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -52,6 +53,7 @@ export const ADMIN_NAV_GROUPS: readonly {
       { title: "Dashboard", url: "/admin", icon: LayoutDashboard, permission: "dashboard" },
       { title: "Siparişler", url: "/admin/siparisler", icon: ShoppingCart, permission: "orders" },
       { title: "Müşteriler", url: "/admin/musteriler", icon: Users, permission: "customers" },
+      { title: "Kurumsal Fiyatlar", url: "/admin/kurumsal-fiyat", icon: Building2, permission: "customers" },
       { title: "Gelen Mesajlar", url: "/admin/mesajlar", icon: Inbox, permission: "messages" },
     ],
   },

@@ -1,5 +1,5 @@
 import { type PriceTier } from "@/lib/product-meta";
-import { calculateTieredUnitPrice } from "@/lib/pricing";
+import { calculateTieredUnitPrice, resolveEffectiveUnitPrice } from "@/lib/pricing";
 
 export const SHIPPING_FEE = 79.9;
 
@@ -24,6 +24,11 @@ export type CartLine = {
   moq?: number;
   /** Quantity based wholesale prices. */
   priceTiers?: PriceTier[];
+  /** Corporate / special pricing metadata */
+  isSpecialPrice?: boolean;
+  badgeLabel?: string | null;
+  customerDiscountPercent?: number;
+  specialProductPrice?: number | null;
 };
 
 export const cartSubtotal = (lines: CartLine[]) =>
@@ -54,10 +59,34 @@ export function clampLineQuantity(line: CartLine, quantity: number): number {
   return Math.min(max, Math.max(moq, Number.isFinite(next) ? next : moq));
 }
 
-/** Updates quantity and re-applies the B2B tier price for the new quantity. */
+/** Updates quantity and re-applies the B2B tier / corporate price for the new quantity. */
 export function setQty(line: CartLine, quantity: number): CartLine {
   const nextQuantity = clampLineQuantity(line, quantity);
   const basePrice = line.basePrice ?? line.price;
+  const hasCorporate =
+    (line.specialProductPrice != null && line.specialProductPrice > 0) ||
+    (line.customerDiscountPercent != null && line.customerDiscountPercent > 0);
+
+  if (hasCorporate) {
+    const resolved = resolveEffectiveUnitPrice({
+      basePrice,
+      tierPrices: line.priceTiers,
+      quantity: nextQuantity,
+      customerGroup:
+        line.customerDiscountPercent && line.customerDiscountPercent > 0
+          ? { discountPercent: line.customerDiscountPercent }
+          : null,
+      specialProductPrice: line.specialProductPrice ?? null,
+    });
+    return {
+      ...line,
+      quantity: nextQuantity,
+      price: resolved.unitPrice,
+      isSpecialPrice: resolved.isSpecialPrice,
+      badgeLabel: resolved.badgeLabel,
+    };
+  }
+
   const price =
     line.priceTiers && line.priceTiers.length
       ? calculateTieredUnitPrice(basePrice, line.priceTiers, nextQuantity).unitPrice
@@ -77,6 +106,10 @@ export function addLine(lines: CartLine[], line: CartLine): CartLine[] {
             basePrice: l.basePrice ?? line.basePrice,
             moq: line.moq ?? l.moq,
             priceTiers: line.priceTiers ?? l.priceTiers,
+            isSpecialPrice: line.isSpecialPrice ?? l.isSpecialPrice,
+            badgeLabel: line.badgeLabel ?? l.badgeLabel,
+            customerDiscountPercent: line.customerDiscountPercent ?? l.customerDiscountPercent,
+            specialProductPrice: line.specialProductPrice ?? l.specialProductPrice,
           },
           l.quantity + line.quantity,
         )
