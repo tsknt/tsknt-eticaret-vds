@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Download, Heart, Loader2, Search, ShoppingBag, Upload } from "lucide-react";
+import { Check, Download, Eye, Heart, Loader2, Mail, Search, ShoppingBag, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
@@ -111,6 +111,7 @@ function AppearancePage() {
   const [importOpen, setImportOpen] = useState(false);
   const [importJson, setImportJson] = useState("");
   const [importError, setImportError] = useState<string | null>(null);
+  const [popupPreviewOpen, setPopupPreviewOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (settings) {
@@ -605,7 +606,17 @@ function AppearancePage() {
                   </div>
 
                   <div className="space-y-4 rounded-lg border p-4">
-                    <p className="text-sm font-semibold">Bülten Popup Ayarları</p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-semibold">Bülten Popup Ayarları</p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setPopupPreviewOpen(true)}
+                      >
+                        <Eye className="h-4 w-4" /> Popup&apos;ı Önizle
+                      </Button>
+                    </div>
                     <div className="space-y-2">
                       <Label>Popup Kapak Görseli (Opsiyonel)</Label>
                       <ImageUploadField
@@ -729,6 +740,46 @@ function AppearancePage() {
               Temayı Uygula
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={popupPreviewOpen} onOpenChange={setPopupPreviewOpen}>
+        <DialogContent className="z-[70] max-w-md gap-0 overflow-hidden p-0">
+          {homepage.newsletterPopupImage && (
+            <div className="aspect-[16/9] w-full overflow-hidden bg-stone">
+              <img
+                src={homepage.newsletterPopupImage}
+                alt={homepage.newsletterPopupTitle}
+                className="h-full w-full object-cover"
+              />
+            </div>
+          )}
+          <div className="p-6 sm:p-8">
+            <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
+              <Mail className="h-5 w-5" />
+            </div>
+            <DialogTitle className="text-center text-xl font-semibold tracking-tight">
+              {homepage.newsletterPopupTitle}
+            </DialogTitle>
+            <p className="mt-2 text-center text-sm text-muted-foreground">
+              {homepage.newsletterPopupSubtitle}
+            </p>
+            <div className="mt-5 space-y-3">
+              <Input
+                type="email"
+                readOnly
+                value="ornek@firma.com"
+                className="h-11 rounded-theme"
+              />
+              <Button type="button" className="h-11 w-full rounded-theme">
+                Abone Ol
+              </Button>
+            </div>
+            <label className="mt-4 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+              <input type="checkbox" readOnly className="h-3.5 w-3.5 rounded border-border" />
+              <span>Bu pencereyi bir daha gösterme</span>
+            </label>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

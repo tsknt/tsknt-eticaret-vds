@@ -34,6 +34,8 @@ function isCategoryMegaNode(item: NavigationNode): boolean {
 
 export function StoreLayout({ children }: { children: ReactNode }) {
   const theme = useStoreTheme();
+  const { data: settings } = useStoreSettings();
+  const homepage = normalizeHomepage(settings?.homepage_config);
   const { pathname } = useLocation();
   const isStorefront = !pathname.startsWith("/admin");
   const headingTransformCss = theme.layout.headingUppercase
@@ -52,7 +54,13 @@ export function StoreLayout({ children }: { children: ReactNode }) {
       <StoreWhatsAppFloating />
       {isStorefront && (
         <>
-          <NewsletterPopup />
+          <NewsletterPopup
+            enabled={homepage.newsletterPopupEnabled}
+            image={homepage.newsletterPopupImage}
+            title={homepage.newsletterPopupTitle}
+            subtitle={homepage.newsletterPopupSubtitle}
+            delaySec={homepage.newsletterPopupDelaySec}
+          />
           <SalesNotificationToast />
           <CookieConsentBanner />
         </>
