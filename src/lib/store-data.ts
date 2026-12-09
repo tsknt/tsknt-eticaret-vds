@@ -15,6 +15,7 @@ import {
   type AttributeGroup,
   type VariantAttributes,
 } from "@/lib/variant-attributes";
+import { isSensitiveSpecKey } from "@/lib/product-meta";
 
 export type StoreVariant = {
   id: string;
@@ -243,7 +244,7 @@ export function useStoreSettings() {
   const root = rootRoute.useLoaderData() as RootStoreData | undefined;
   return useQuery({
     ...settingsQuery,
-    initialData: root?.settings ?? undefined,
+    initialData: root?.settings ?? null,
   });
 }
 
@@ -300,7 +301,10 @@ export const productsQuery = queryOptions({
     if (error) throw error;
     return (data as unknown as RawProduct[]).map(toProduct);
   },
-  staleTime: 30_000,
+  staleTime: 5 * 60 * 1000, // 5 minutes
+  refetchOnWindowFocus: false,
+  refetchOnMount: false,
+  refetchOnReconnect: false,
 });
 
 export const productQuery = (slug: string) =>

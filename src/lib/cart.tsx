@@ -7,6 +7,7 @@ type Ctx = {
   add: (l: CartLine) => void; setQty: (variantId: string, q: number) => void; remove: (variantId: string) => void; clear: () => void;
   drawerOpen: boolean; setDrawerOpen: (o: boolean) => void;
   favorites: string[]; toggleFavorite: (productId: string) => void;
+  ready: boolean;
 };
 // Kept on globalThis so hot reloads of this file reuse the same context the mounted provider uses.
 const g = globalThis as { __cartCtx?: Context<Ctx | null> };
@@ -18,6 +19,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [ready, setReady] = useState(false);
 
+  // SSR-safe: render empty cart initially, hydrate from localStorage after mount
   useEffect(() => {
     try {
       setLines(JSON.parse(localStorage.getItem("cart") || "[]"));
@@ -69,9 +71,15 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, [userId]);
 
   const value = useMemo(() => ({
-    lines, count: cartCount(lines), subtotal: cartSubtotal(lines), add, setQty, remove, clear,
-    drawerOpen, setDrawerOpen, favorites, toggleFavorite,
-  }), [lines, add, setQty, remove, clear, drawerOpen, favorites, toggleFavorite]);
+    lines: ready ? lines : [],
+    count: ready ? cartCount(lines) : 0,
+    subtotal: ready ? cartSubtotal(lines) : 0,
+    add, setQty, remove, clear,
+    drawerOpen, setDrawerOpen,
+    favorites: ready ? favorites : [],
+    toggleFavorite,
+    ready,
+  }), [ready, lines, add, setQty, remove, clear, drawerOpen, favorites, toggleFavorite]);
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }
 

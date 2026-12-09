@@ -15,13 +15,14 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { formatTRY } from "@/lib/format";
 import { StoreLayout } from "@/components/store/StoreLayout";
 import { ProductCard } from "@/components/store/ProductCard";
-import { categoriesQuery, productsQuery, specFiltersQuery, uniqueColors, uniqueSizes, useStoreSettings, type StoreProduct } from "@/lib/store-data";
+import { categoriesQuery, productsQuery, specFiltersQuery, uniqueColors, uniqueSizes, useStoreSettings, type StoreProduct, type StoreCategory as StoreCategoryType } from "@/lib/store-data";
 import { filterStoreProducts, isProductInStock, matchesProductTag, type AvailabilityFilter, type ProductTagFilter } from "@/lib/shop-filters";
 import { buildSpecFacets, normalizeSpecSelection } from "@/lib/spec-filters";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import type { Tables } from "@/integrations/supabase/types";
 import { normalizeHomepage } from "@/lib/homepage";
+
+type StoreCategory = StoreCategoryType & { children?: StoreCategory[] };
 
 type ShopSearch = {
   category?: string | undefined;
@@ -83,9 +84,7 @@ export const Route = createFileRoute("/shop")({
   component: ShopPage,
 });
 
-type StoreCategory = Tables<"categories"> & { children?: StoreCategory[] };
-
-function buildStoreCategoryTree(allCats: Tables<"categories">[]): StoreCategory[] {
+function buildStoreCategoryTree(allCats: StoreCategory[]): StoreCategory[] {
   const map = new Map<string, StoreCategory>();
   allCats.forEach((c) => map.set(c.id, { ...c, children: [] }));
   const roots: StoreCategory[] = [];
@@ -216,7 +215,7 @@ function ShopPage() {
     return new Set(recursiveSubIds(activeCat.id));
   }, [activeCat, cats]);
 
-  // Contextual pool based on active category
+  // Contextual pool based on active category (used for facet counts)
   const pool = useMemo(() => {
     if (!catIds) return products;
     return products.filter((p) => !!p.category_id && catIds.has(p.category_id));
@@ -240,13 +239,15 @@ function ShopPage() {
     }
   }, [pool, search]);
 
+  // Price range for slider: use ALL products (not just pool) so max reflects global max
   const [priceMin, priceMax] = useMemo(() => {
-    if (pool.length === 0) return [0, 1000];
-    const prices = pool.map((p) => p.base_price);
+    const source = products.length > 0 ? products : pool;
+    if (source.length === 0) return [0, 1000];
+    const prices = source.map((p) => p.base_price);
     const min = Math.floor(Math.min(...prices));
     const max = Math.ceil(Math.max(...prices));
     return [min, Math.max(min + 1, max)];
-  }, [pool]);
+  }, [products, pool]);
 
   const priceCeil = priceMax;
 
@@ -303,7 +304,7 @@ function ShopPage() {
   };
 
   const list = useMemo(() => {
-    const r = filterStoreProducts(pool, {
+    const r = filterStoreProducts(products, {
       categoryIds: catIds,
       color: search.color,
       size: search.size,
@@ -319,7 +320,7 @@ function ShopPage() {
     if (search.sort === "price-asc") r.sort((a, b) => a.base_price - b.base_price);
     else if (search.sort === "price-desc") r.sort((a, b) => b.base_price - a.base_price);
     return r;
-  }, [pool, catIds, search]);
+  }, [products, catIds, search]);
 
   const hasFilters = !!(search.category || search.color || search.size || search.min || search.max || search.availability || search.brand || search.gender || search.metal || search.tag || (search.spec && Object.keys(search.spec).length > 0));
   
@@ -552,7 +553,9 @@ function ShopPage() {
                 <SheetTrigger asChild><button className="flex shrink-0 items-center gap-2 border px-3 py-2 text-sm lg:hidden"><SlidersHorizontal className="h-4 w-4" /> Filtrele</button></SheetTrigger>
                 <SheetContent side="left" className="w-[320px] overflow-y-auto"><SheetHeader><SheetTitle>Filtrele</SheetTitle></SheetHeader><div className="px-4">{filters}</div></SheetContent>
               </Sheet>
-              <p className="truncate text-sm text-muted-foreground">{list.length} ürün gösteriliyor</p>
+              <p className="truncate text-sm text-muted-foreground">
+                {isLoading ? "Ürünler yükleniyor…" : `${list.length} ürün gösteriliyor`}
+              </p>
               <div className="hidden gap-2 md:flex">
                 {[2, 3, 4, 5].map((n) => (
                   <button key={n} aria-label={`${n} sütun`} aria-pressed={cols === n} onClick={() => setCols(n)} className={cn("flex h-8 w-8 items-center justify-center gap-[2px] border", cols === n ? "border-foreground/40 bg-stone" : "hover:border-foreground/40", n > 3 && "hidden xl:flex")}>

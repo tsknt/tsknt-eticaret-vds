@@ -123,7 +123,7 @@ const DEFAULT_HEADER_ROOTS: NavigationNode[] = [
 ];
 
 function StoreHeader() {
-  const { count, favorites, setDrawerOpen } = useCart();
+  const { count, favorites, setDrawerOpen, ready: cartReady } = useCart();
   const { data: menuItems = [] } = useQuery(navigationMenuQuery("header"));
   const { data: activeCategories = [] } = useQuery(categoriesQuery);
   const { data: settings } = useStoreSettings();
@@ -137,12 +137,21 @@ function StoreHeader() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
+  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
+    setMounted(true);
     const on = () => setScrolled(window.scrollY > 10);
     window.addEventListener("scroll", on, { passive: true });
     supabase.auth.getSession().then(({ data }) => setSignedIn(!!data.session));
-    return () => window.removeEventListener("scroll", on);
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_IN") setSignedIn(true);
+      if (event === "SIGNED_OUT") setSignedIn(false);
+    });
+    return () => {
+      window.removeEventListener("scroll", on);
+      sub.subscription.unsubscribe();
+    };
   }, []);
 
   const parentCategories = useMemo(() => {
@@ -211,7 +220,7 @@ function StoreHeader() {
         <span className="hidden xl:inline">Ara</span>
       </button>
       <Link
-        to={signedIn ? "/account" : "/login"}
+        to={mounted && signedIn ? "/account" : "/login"}
         aria-label="Hesabım"
         className="hidden items-center gap-2 text-sm font-medium sm:flex"
       >
@@ -225,7 +234,7 @@ function StoreHeader() {
       >
         <Heart className="h-5 w-5" />
         <span className="hidden xl:inline">Favoriler</span>
-        <CountBadge n={favorites.length} />
+        {mounted && <CountBadge n={favorites.length} />}
       </Link>
       <button
         aria-label="Sepet"
@@ -234,7 +243,7 @@ function StoreHeader() {
       >
         <ShoppingBag className="h-5 w-5" />
         <span className="hidden xl:inline">Sepet</span>
-        <CountBadge n={count} />
+        {mounted && cartReady && <CountBadge n={count} />}
       </button>
     </div>
   );
