@@ -1,7 +1,7 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Minus, Plus, ShoppingBag, Trash2, Truck } from "lucide-react";
+import { FileText, Minus, Plus, ShoppingBag, Trash2, Truck } from "lucide-react";
 import { useCart } from "@/lib/cart";
 import { lineKey, orderItem } from "@/lib/cart-math";
 import { getCartDiscounts, getCartGifts, useStoreSettings } from "@/lib/store-data";
@@ -9,6 +9,7 @@ import { campaignDiscountLabel } from "@/lib/campaigns";
 import { calculateCartBundleDiscounts, normalizeBundles } from "@/lib/bundles";
 import { formatTRY } from "@/lib/format";
 import { CheckoutUpsellBox } from "@/components/store/CheckoutUpsellBox";
+import { ProformaQuoteModal } from "@/components/store/ProformaQuoteModal";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -16,6 +17,7 @@ import { Progress } from "@/components/ui/progress";
 export function CartDrawer() {
   const { lines, subtotal, count, setQty, remove, drawerOpen, setDrawerOpen } = useCart();
   const { data: settings } = useStoreSettings();
+  const [proformaOpen, setProformaOpen] = useState(false);
   const discountItems = useMemo(() => lines.map(orderItem), [lines]);
   const { data: discounts } = useQuery({
     queryKey: ["store", "cart-discounts", discountItems, ""],
@@ -50,6 +52,7 @@ export function CartDrawer() {
   const pct = threshold > 0 ? Math.min(100, (pricedSubtotal / threshold) * 100) : 100;
 
   return (
+    <>
     <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
       <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-md">
         <SheetHeader className="border-b p-5">
@@ -213,9 +216,25 @@ export function CartDrawer() {
             >
               <Link to="/checkout">Siparişi Tamamla</Link>
             </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 w-full rounded-none uppercase tracking-wider"
+              onClick={() => setProformaOpen(true)}
+            >
+              <FileText className="h-4 w-4" /> Kurumsal Proforma Teklif Al
+            </Button>
           </div>
         )}
       </SheetContent>
     </Sheet>
+    <ProformaQuoteModal
+      open={proformaOpen}
+      onOpenChange={setProformaOpen}
+      lines={lines}
+      subtotal={pricedSubtotal}
+      totalDiscount={campaignDiscount + bundleDiscounts.totalDiscount}
+    />
+    </>
   );
 }

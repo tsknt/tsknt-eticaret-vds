@@ -7,6 +7,7 @@ import {
   Building2,
   CheckCircle2,
   CreditCard,
+  FileText,
   Gift,
   Landmark,
   Link2,
@@ -35,6 +36,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { RichText } from "@/components/store/RichText";
 import { CheckoutUpsellBox } from "@/components/store/CheckoutUpsellBox";
+import { ProformaQuoteModal } from "@/components/store/ProformaQuoteModal";
 import { BankAccountList } from "@/components/store/BankAccountList";
 import { normalizeBankAccounts } from "@/lib/bank-accounts";
 import { digitsOnly, invoiceValidationError, type InvoiceType } from "@/lib/invoice";
@@ -277,6 +279,7 @@ function CheckoutPage() {
       setPayment(available[0].id);
   }, [settings]); // eslint-disable-line react-hooks/exhaustive-deps
   const [busy, setBusy] = useState(false);
+  const [proformaOpen, setProformaOpen] = useState(false);
   const [consent, setConsent] = useState(false);
   const [legalSlug, setLegalSlug] = useState<string | null>(null);
   const banks = normalizeBankAccounts(settings?.bank_accounts);
@@ -1027,8 +1030,33 @@ function CheckoutPage() {
                 ? "Siparişi Oluştur"
                 : "Siparişi Onayla"}
           </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setProformaOpen(true)}
+            className="mt-2 h-12 w-full rounded-none uppercase tracking-wider"
+          >
+            <FileText className="h-4 w-4" /> Kurumsal Proforma Teklif Al
+          </Button>
         </aside>
       </form>
+      <ProformaQuoteModal
+        open={proformaOpen}
+        onOpenChange={setProformaOpen}
+        lines={lines}
+        subtotal={pricedSubtotal}
+        totalDiscount={campaignDiscount + couponDiscount}
+        shipping={shippingResult ? shipping : undefined}
+        city={city}
+        district={district}
+        initialCustomer={{
+          companyName: invoice.invoiceType === "corporate" ? invoice.companyName : "",
+          taxOffice: invoice.taxOffice,
+          taxNumber: invoice.taxNumber,
+          contactName: `${f.first} ${f.last}`.trim(),
+          contact: [f.email, f.phone].filter(Boolean).join(" / "),
+        }}
+      />
       <LegalDialog slug={legalSlug} onClose={() => setLegalSlug(null)} />
     </StoreLayout>
   );

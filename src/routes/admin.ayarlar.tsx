@@ -134,6 +134,8 @@ type GeneralForm = {
   contact_phone: string;
   contact_email: string;
   company_address: string;
+  company_tax_office: string;
+  company_tax_number: string;
   map_coordinates: string;
   show_product_sku: boolean;
   ga4_measurement_id: string;
@@ -220,6 +222,8 @@ const emptyGeneral: GeneralForm = {
   contact_phone: "",
   contact_email: "",
   company_address: "",
+  company_tax_office: "",
+  company_tax_number: "",
   map_coordinates: "",
   show_product_sku: true,
   ga4_measurement_id: "",
@@ -323,6 +327,7 @@ const money = (value: string): number | null => {
 
 function toGeneralForm(d: StoreRow): GeneralForm {
   const hp = normalizeHomepage(d.homepage_config);
+  const hpRaw = record(d.homepage_config);
   return {
     store_name: d.store_name,
     currency: d.currency ?? "TRY",
@@ -338,6 +343,8 @@ function toGeneralForm(d: StoreRow): GeneralForm {
     contact_phone: d.contact_phone ?? "",
     contact_email: d.contact_email ?? "",
     company_address: hp.company_address,
+    company_tax_office: str(hpRaw["company_tax_office"]),
+    company_tax_number: str(hpRaw["company_tax_number"]),
     map_coordinates: hp.map_coordinates,
     show_product_sku: d.show_product_sku,
     ga4_measurement_id: d.ga4_measurement_id ?? "",
@@ -543,6 +550,8 @@ function SettingsPage() {
           seo_title_template: general.seo_title_template.trim(),
           seo_meta_description: general.seo_meta_description.trim(),
           company_address: general.company_address.trim(),
+          company_tax_office: general.company_tax_office.trim(),
+          company_tax_number: general.company_tax_number.trim(),
           map_coordinates: general.map_coordinates.trim(),
           header_logo_height: clampLogoHeight(general.header_logo_height),
           footer_logo_height: clampLogoHeight(general.footer_logo_height),
@@ -972,12 +981,14 @@ function SettingsPage() {
           <Card>
             <CardHeader>
               <CardTitle>İletişim & Konum</CardTitle>
-              <CardDescription>Açık adres ve harita koordinatları.</CardDescription>
+              <CardDescription>Açık adres, vergi bilgileri ve harita koordinatları.</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-5 p-6 sm:grid-cols-2">
               <div className="sm:col-span-2">
                 <F id="company-address" label="Açık Adres"><Textarea id="company-address" rows={2} value={general.company_address} onChange={setField(setGeneral, "company_address")} placeholder="Şirket açık adresi..." /></F>
               </div>
+              <F id="company-tax-office" label="Vergi Dairesi (proforma teklif)"><Input id="company-tax-office" value={general.company_tax_office} onChange={setField(setGeneral, "company_tax_office")} placeholder="Örn. Beşiktaş" /></F>
+              <F id="company-tax-number" label="Vergi No / TCKN (proforma teklif)"><Input id="company-tax-number" inputMode="numeric" maxLength={11} value={general.company_tax_number} onChange={setField(setGeneral, "company_tax_number")} placeholder="VKN veya TCKN" /></F>
               <F id="map-coords" label="Harita Koordinatı (Enlem, Boylam)"><Input id="map-coords" value={general.map_coordinates} onChange={setField(setGeneral, "map_coordinates")} placeholder="41.024567, 29.123456" /></F>
             </CardContent>
           </Card>
