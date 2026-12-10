@@ -26,6 +26,7 @@ import {
   splitProductSpecifications,
   type ProductMeta,
 } from "@/lib/product-meta";
+import { getProductDesi } from "@/lib/shipping-calculator";
 import { buildAttributeMatrix, CRITICAL_STOCK, discountPercent, slugify, type VariantDraft } from "@/lib/catalog";
 import {
   attributeSignature,
@@ -323,7 +324,18 @@ export function ProductForm({ productId }: { productId?: string }) {
         stock_quantity: hasVariants ? 0 : Math.max(0, Math.floor(Number(singleStock) || 0)),
         option_label: activeGroups[0]?.key || optionLabel.trim() || "Seçenek",
         specifications: mergeProductSpecifications(
-          specs.map((x) => ({ key: x.key.trim(), value: x.value.trim() })).filter((x) => x.key),
+          specs
+            .map((x) => ({ key: x.key.trim(), value: x.value.trim() }))
+            .filter((x) => x.key)
+            .filter(
+              (x) =>
+                !(
+                  x.value === "" &&
+                  ["desi", "en_cm", "boy_cm", "yukseklik_cm"].includes(
+                    x.key.toLocaleLowerCase("tr"),
+                  )
+                ),
+            ),
           meta,
         ),
         brand: basics.brand.trim() || null,
@@ -901,6 +913,106 @@ export function ProductForm({ productId }: { productId?: string }) {
               </div>
             </CardHeader>
             <CardContent className="space-y-6">
+              {/* Kargo Ölçüleri / Desi Hesaplama */}
+              <div className="rounded-lg border bg-muted/40 p-4 space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="font-medium">Kargo Ölçüleri / Desi</h4>
+                    <p className="text-xs text-muted-foreground">Ürün boyutlarından desi otomatik hesaplanır. Manuel desi girilirse öncelikli olur.</p>
+                  </div>
+                  <Badge variant="secondary" className="text-xs">
+                    Hesaplanan Desi: {getProductDesi({ specifications: specs.map(s => ({ key: s.key, value: s.value })) } as any)}
+                  </Badge>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="spec-desi">Desi (Manuel)</Label>
+                    <Input
+                      id="spec-desi"
+                      type="number"
+                      min="1"
+                      step="1"
+                      placeholder="Otomatik hesaplanır"
+                      value={specs.find(s => s.key.trim().toLocaleLowerCase("tr") === "desi")?.value ?? ""}
+                      onChange={(e) => {
+                        const key = "desi";
+                        const existingIndex = specs.findIndex(s => s.key.trim().toLocaleLowerCase("tr") === key);
+                        if (existingIndex >= 0) {
+                          setSpecs(x => x.map((y, k) => k === existingIndex ? { ...y, value: e.target.value } : y));
+                        } else {
+                          setSpecs(x => [...x, { key, value: e.target.value }]);
+                        }
+                      }}
+                    />
+                    <p className="text-[11px] text-muted-foreground">Boş bırakılırsa boyutlardan hesaplanır</p>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="spec-en">En (cm)</Label>
+                    <Input
+                      id="spec-en"
+                      type="number"
+                      min="1"
+                      step="0.1"
+                      placeholder="Örn. 60"
+                      value={specs.find(s => s.key.trim().toLocaleLowerCase("tr") === "en_cm")?.value ?? ""}
+                      onChange={(e) => {
+                        const key = "en_cm";
+                        const existingIndex = specs.findIndex(s => s.key.trim().toLocaleLowerCase("tr") === key);
+                        if (existingIndex >= 0) {
+                          setSpecs(x => x.map((y, k) => k === existingIndex ? { ...y, value: e.target.value } : y));
+                        } else {
+                          setSpecs(x => [...x, { key, value: e.target.value }]);
+                        }
+                      }}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="spec-boy">Boy (cm)</Label>
+                    <Input
+                      id="spec-boy"
+                      type="number"
+                      min="1"
+                      step="0.1"
+                      placeholder="Örn. 40"
+                      value={specs.find(s => s.key.trim().toLocaleLowerCase("tr") === "boy_cm")?.value ?? ""}
+                      onChange={(e) => {
+                        const key = "boy_cm";
+                        const existingIndex = specs.findIndex(s => s.key.trim().toLocaleLowerCase("tr") === key);
+                        if (existingIndex >= 0) {
+                          setSpecs(x => x.map((y, k) => k === existingIndex ? { ...y, value: e.target.value } : y));
+                        } else {
+                          setSpecs(x => [...x, { key, value: e.target.value }]);
+                        }
+                      }}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="spec-yukseklik">Yükseklik (cm)</Label>
+                    <Input
+                      id="spec-yukseklik"
+                      type="number"
+                      min="1"
+                      step="0.1"
+                      placeholder="Örn. 30"
+                      value={specs.find(s => s.key.trim().toLocaleLowerCase("tr") === "yukseklik_cm")?.value ?? ""}
+                      onChange={(e) => {
+                        const key = "yukseklik_cm";
+                        const existingIndex = specs.findIndex(s => s.key.trim().toLocaleLowerCase("tr") === key);
+                        if (existingIndex >= 0) {
+                          setSpecs(x => x.map((y, k) => k === existingIndex ? { ...y, value: e.target.value } : y));
+                        } else {
+                          setSpecs(x => [...x, { key, value: e.target.value }]);
+                        }
+                      }}
+                    />
+                  </div>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Formül: <code className="bg-background px-1 rounded">Desi = Ceil(En × Boy × Yükseklik / 3000)</code> ·
+                  Girilmezse varsayılan <b>1 desi</b> kabul edilir.
+                </p>
+              </div>
+
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2"><Label>Marka</Label><Input value={basics.brand} onChange={(e) => set({ brand: e.target.value })} placeholder="Örn. Marka" /></div>
                 <div className="space-y-2"><Label>Hedef Kitle</Label><Input value={basics.gender} onChange={(e) => set({ gender: e.target.value })} placeholder="Örn. Unisex" /></div>

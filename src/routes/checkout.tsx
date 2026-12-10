@@ -1,6 +1,6 @@
 import { storeNameFromMatches } from "@/lib/store-head";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -24,7 +24,7 @@ import { StoreLayout } from "@/components/store/StoreLayout";
 import { useCart } from "@/lib/cart";
 import { getCartDiscounts, getCartGifts, pageQuery, useStoreSettings } from "@/lib/store-data";
 import { campaignDiscountLabel } from "@/lib/campaigns";
-import { lineKey, orderItem, shippingFor } from "@/lib/cart-math";
+import { lineKey, orderItem } from "@/lib/cart-math";
 import { formatTRY } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -50,6 +50,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { calculateShippingCost, extractShippingConfig, type ShippingCalculationResult } from "@/lib/shipping-calculator";
+import { calculateInvoiceBreakdown } from "@/lib/invoice-math";
+import { vatRateFromSpecifications } from "@/lib/product-meta";
+import { productsQuery } from "@/lib/store-data";
+import type { StoreProduct, StoreVariant } from "@/lib/store-data";
 
 export const Route = createFileRoute("/checkout")({
   head: ({ matches }) => {
@@ -108,6 +113,33 @@ function CheckoutPage() {
   const [couponInput, setCouponInput] = useState("");
   const [couponCode, setCouponCode] = useState("");
   const [payment, setPayment] = useState<PaymentId>("cod");
+  const [shippingResult, setShippingResult] = useState<ShippingCalculationResult | null>(null);
+  const [city, setCity] = useState("");
+  const [district, setDistrict] = useState("");
+
+  // Fetch all products for desi calculation
+  const { data: allProducts = [] } = useQuery(productsQuery);
+
+  // Build product and variant lookups
+  const productMap = useMemo(() => new Map(allProducts.map(p => [p.id, p])), [allProducts]);
+  const variantMap = useMemo(() => {
+    const map = new Map<string, StoreVariant>();
+    for (const p of allProducts) {
+      for (const v of p.variants) map.set(v.id, v);
+    }
+    return map;
+  }, [allProducts]);
+
+  // Stable lookup helpers keep the shipping effect from re-running on each render.
+  const getProduct = useCallback(
+    (productId: string) => productMap.get(productId),
+    [productMap],
+  );
+  const getVariant = useCallback(
+    (variantId: string) => variantMap.get(variantId),
+    [variantMap],
+  );
+
   const discountItems = useMemo(() => lines.map(orderItem), [lines]);
   const discountQuery = useQuery({
     queryKey: ["store", "cart-discounts", discountItems, couponCode, payment],
@@ -126,12 +158,66 @@ function CheckoutPage() {
   const pricedSubtotal = discounts?.subtotal ?? subtotal;
   const campaignDiscount = discounts?.campaign_discount ?? 0;
   const couponDiscount = discounts?.coupon_discount ?? 0;
-  const shipping = shippingFor(
-    pricedSubtotal,
-    Number(settings?.free_shipping_threshold ?? 0),
-    Number(settings?.shipping_fee ?? 79.9),
-  );
+
+  // Calculate shipping using new calculator when city/district changes
+  useEffect(() => {
+    if (!city || !district || lines.length === 0 || !settings) {
+      setShippingResult(null);
+      return;
+    }
+    let cancelled = false;
+    async function calc() {
+      try {
+        const shippingConfig = extractShippingConfig(settings.theme_config);
+        const result = await calculateShippingCost({
+          lines,
+          subtotal: pricedSubtotal,
+          freeShippingThreshold: Number(settings.free_shipping_threshold ?? 0),
+          fixedShippingFee: Number(settings.shipping_fee ?? 79.9),
+          shippingConfig,
+          city,
+          district,
+          getProduct,
+          getVariant,
+        });
+        if (!cancelled) setShippingResult(result);
+      } catch (error) {
+        console.error(
+          "[checkout] kargo hesaplanamadı:",
+          error instanceof Error ? error.message : String(error),
+        );
+        if (!cancelled) setShippingResult(null);
+      }
+    }
+    calc();
+    return () => { cancelled = true; };
+  }, [city, district, lines, pricedSubtotal, settings, getProduct, getVariant]);
+
+  const fallbackShipping =
+    settings && pricedSubtotal < Number(settings.free_shipping_threshold ?? 0)
+      ? Number(settings.shipping_fee ?? 79.9)
+      : 0;
+  const shipping = shippingResult?.shipping_cost ?? fallbackShipping;
+  const totalDesi = shippingResult?.total_desi ?? 0;
+  const isFreeShipping = shippingResult?.is_free_shipping ?? false;
+  const freeShippingReason = shippingResult?.free_shipping_reason;
   const total = Math.max(0, pricedSubtotal - campaignDiscount - couponDiscount + shipping);
+
+  // %20 KDV dahil fatura ayrıştırması: dinamik kargo ücreti de hesaba katılır.
+  const invoiceBreakdown = useMemo(
+    () =>
+      calculateInvoiceBreakdown(
+        lines.map((l) => ({
+          title: l.title,
+          quantity: l.quantity,
+          unit_price: l.price,
+          vat_rate: vatRateFromSpecifications(getProduct(l.productId)?.specifications),
+        })),
+        campaignDiscount + couponDiscount,
+        shipping,
+      ),
+    [lines, campaignDiscount, couponDiscount, shipping, getProduct],
+  );
 
   useEffect(() => {
     if (lines.length > 0) {
@@ -164,8 +250,6 @@ function CheckoutPage() {
     address: "",
     note: "",
   });
-  const [city, setCity] = useState("");
-  const [district, setDistrict] = useState("");
   // Kayıtlı adresten eski serbest metin geldiğinde kullanıcıyı yeniden seçime yönlendir.
   const [legacyCity, setLegacyCity] = useState<string | null>(null);
   const cityDistrict = `${district} / ${city}`;
@@ -204,7 +288,7 @@ function CheckoutPage() {
       transactionId: placed.order_number,
       value: placed.total,
       currency: "TRY",
-      tax: 0,
+      tax: invoiceBreakdown.totals.vatAmount,
       shipping,
       items: lines.map((l) => ({
         id: l.slug,
@@ -302,6 +386,10 @@ function CheckoutPage() {
       toast.error(invoiceError);
       return;
     }
+    if (!shippingResult) {
+      toast.error("Kargo ücreti hesaplanıyor, lütfen birkaç saniye sonra tekrar deneyin.");
+      return;
+    }
     if (!consent) {
       toast.error("Siparişi tamamlamak için sözleşmeleri onaylamalısınız.");
       return;
@@ -326,6 +414,12 @@ function CheckoutPage() {
             company_name: invoice.companyName,
             tax_office: invoice.taxOffice,
             tax_number: digitsOnly(invoice.taxNumber),
+            shipping_info: JSON.stringify({
+              shipping_cost: shipping,
+              total_desi: totalDesi,
+              pricing_mode: shippingResult.calculation_details.applied_mode,
+              is_free_shipping: isFreeShipping,
+            }),
           },
           items: discountItems,
         },
@@ -858,13 +952,40 @@ function CheckoutPage() {
             {discounts?.coupon_message && (
               <p className="text-xs text-muted-foreground">{discounts.coupon_message}</p>
             )}
-            <div className="flex justify-between">
-              <span>Kargo</span>
-              <span>{shipping === 0 ? "Ücretsiz" : formatTRY(shipping)}</span>
+            <div className="space-y-2">
+              <div className="flex justify-between">
+                <span>Kargo</span>
+                <span>{shipping === 0 ? "Ücretsiz" : formatTRY(shipping)}</span>
+              </div>
+              {totalDesi > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  Toplam desi: <span className="font-medium text-foreground">{totalDesi}</span>
+                  {freeShippingReason && ` — ${freeShippingReason}`}
+                </p>
+              )}
+              {shippingResult && !isFreeShipping && shipping > 0 && (
+                <details className="text-xs text-muted-foreground">
+                  <summary className="cursor-pointer">Kargo hesaplama detayı</summary>
+                  <div className="mt-1 space-y-1 ml-4">
+                    <div>Taban maliyet: {formatTRY(shippingResult.calculation_details.base_cost)}</div>
+                    <div>Güvenlik marjı: +{formatTRY(shippingResult.calculation_details.security_margin)}</div>
+                    <div>Paketleme tamponu: +{formatTRY(shippingResult.calculation_details.packaging_buffer)}</div>
+                    <div>Hesaplama modu: {shippingResult.calculation_details.applied_mode === "fixed" ? "Sabit" : shippingResult.calculation_details.applied_mode === "manual_desi" ? "Manuel Desi Tablosu" : "Canlı API"}{shippingResult.calculation_details.fallback_used ? " (Fallback)" : ""}</div>
+                  </div>
+                </details>
+              )}
             </div>
             <div className="flex justify-between border-t pt-3 text-lg font-semibold">
               <span>Toplam</span>
               <span>{formatTRY(total)}</span>
+            </div>
+            <div className="flex justify-between text-xs text-muted-foreground">
+              <span>KDV hariç toplam</span>
+              <span>{formatTRY(invoiceBreakdown.totals.netBase)}</span>
+            </div>
+            <div className="flex justify-between text-xs text-muted-foreground">
+              <span>KDV (dahil)</span>
+              <span>{formatTRY(invoiceBreakdown.totals.vatAmount)}</span>
             </div>
           </div>
           <div className="mt-6 flex items-start gap-3 text-sm">

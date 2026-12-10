@@ -24,6 +24,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { DEFAULT_PAYTR_LINK_DESCRIPTION } from "@/lib/payment-link";
 import { normalizeGa4MeasurementId, normalizeMetaPixelId } from "@/lib/marketing";
 import { normalizeTheme } from "@/lib/theme";
+import { DEFAULT_DESI_TIERS } from "@/lib/shipping-calculator";
 import { DEFAULT_STORE_NAME } from "@/lib/store-head";
 import {
   DEFAULT_WHATSAPP_GREETING, normalizeStoreWhatsappPhone, normalizeWhatsAppPosition, type WhatsAppPosition,
@@ -46,6 +47,12 @@ type CarrierForm = {
   free_shipping_threshold: string;
   is_active: boolean;
   is_default: boolean;
+};
+
+type DesiTierForm = {
+  min_desi: string;
+  max_desi: string;
+  price: string;
 };
 
 function toCarrierForm(c: CarrierRow): CarrierForm {
@@ -105,8 +112,8 @@ type ShippingProvider = (typeof SHIPPING_PROVIDERS)[number]["value"];
 /** Shipping pricing mode options */
 const SHIPPING_PRICING_MODES = [
   { value: "fixed", label: "Sabit Ücret" },
-  { value: "api", label: "Canlı Desi API Teklifi" },
-  { value: "manual_table", label: "Manuel Desi Kademe Tablosu" },
+  { value: "live_api", label: "Canlı Desi API Teklifi" },
+  { value: "manual_desi", label: "Manuel Desi Kademe Tablosu" },
 ] as const;
 
 type ShippingPricingMode = (typeof SHIPPING_PRICING_MODES)[number]["value"];
@@ -164,6 +171,8 @@ type ShippingForm = {
   security_margin_percent: string;
   packaging_buffer_try: string;
   free_shipping_max_desi: string;
+  // Manuel desi kademe tablosu
+  desi_tiers: DesiTierForm[];
   // Carrier table
   carriers: CarrierForm[];
 };
@@ -246,6 +255,11 @@ const emptyShipping: ShippingForm = {
   security_margin_percent: "10",
   packaging_buffer_try: "25",
   free_shipping_max_desi: "30",
+  desi_tiers: DEFAULT_DESI_TIERS.map((tier) => ({
+    min_desi: String(tier.min_desi),
+    max_desi: tier.max_desi == null ? "" : String(tier.max_desi),
+    price: String(tier.price),
+  })),
   carriers: [],
 };
 
@@ -289,6 +303,9 @@ function normalizeShippingProvider(value: string | null | undefined): ShippingPr
 
 function normalizeShippingPricingMode(value: string | null | undefined): ShippingPricingMode {
   const v = (value ?? "").trim();
+  // Eski kayıtlarla uyumluluk: "api" -> live_api, "manual_table" -> manual_desi
+  if (v === "api") return "live_api";
+  if (v === "manual_table") return "manual_desi";
   return SHIPPING_PRICING_MODES.some((p) => p.value === v) ? (v as ShippingPricingMode) : "fixed";
 }
 
@@ -349,6 +366,24 @@ function toPaymentForm(d: StoreRow): PaymentForm {
   };
 }
 
+function parseDesiTierForms(raw: unknown): DesiTierForm[] {
+  if (Array.isArray(raw) && raw.length > 0) {
+    const tiers = raw
+      .filter((item): item is Record<string, unknown> => !!item && typeof item === "object")
+      .map((row) => ({
+        min_desi: row["min_desi"] == null ? "" : String(row["min_desi"]),
+        max_desi: row["max_desi"] == null ? "" : String(row["max_desi"]),
+        price: row["price"] == null ? "" : String(row["price"]),
+      }));
+    if (tiers.length > 0) return tiers;
+  }
+  return DEFAULT_DESI_TIERS.map((tier) => ({
+    min_desi: String(tier.min_desi),
+    max_desi: tier.max_desi == null ? "" : String(tier.max_desi),
+    price: String(tier.price),
+  }));
+}
+
 function toShippingForm(d: StoreRow): ShippingForm {
   const rawTheme = record(d.theme_config);
   const shippingConfig = record(rawTheme["shipping_config"]);
@@ -365,6 +400,7 @@ function toShippingForm(d: StoreRow): ShippingForm {
     security_margin_percent: str(shippingConfig["security_margin_percent"], "10"),
     packaging_buffer_try: str(shippingConfig["packaging_buffer_try"], "25"),
     free_shipping_max_desi: str(shippingConfig["free_shipping_max_desi"], "30"),
+    desi_tiers: parseDesiTierForms(shippingConfig["desi_tiers"]),
     carriers: [],
   };
 }
@@ -595,10 +631,23 @@ function SettingsPage() {
       const maxDesi = Number(shipping.free_shipping_max_desi);
       if (!Number.isFinite(maxDesi) || maxDesi < 0) throw new Error("Geçersiz maksimum desi");
 
-      // Validate carrier table if pricing mode is manual_table
-      if (shipping.shipping_pricing_mode === "manual_table" && shipping.carriers.length === 0) {
-        throw new Error("Manuel desi tablosu modunda en az bir kargo firması gerekli");
+      // Validate carrier table if pricing mode is manual desi
+      if (shipping.shipping_pricing_mode === "manual_desi" && shipping.carriers.length === 0 && shipping.desi_tiers.length === 0) {
+        throw new Error("Manuel desi tablosu modunda en az bir kargo firması veya desi kademesi gerekli");
       }
+
+      const desiTiers = shipping.desi_tiers
+        .filter((tier) => tier.min_desi.trim() !== "" || tier.price.trim() !== "")
+        .map((tier, index) => {
+          const min = Number(tier.min_desi.replace(",", "."));
+          if (!Number.isFinite(min) || min < 0) throw new Error(`${index + 1}. desi kademesi: minimum desi geçersiz`);
+          const max = tier.max_desi.trim() === "" ? null : Number(tier.max_desi.replace(",", "."));
+          if (max !== null && (!Number.isFinite(max) || max < min)) throw new Error(`${index + 1}. desi kademesi: maksimum desi geçersiz`);
+          const price = money(tier.price);
+          if (price === null) throw new Error(`${index + 1}. desi kademesi: ücret geçersiz`);
+          return { min_desi: min, max_desi: max, price };
+        })
+        .sort((a, b) => a.min_desi - b.min_desi);
 
       const rawTheme = record(store.theme_config);
 
@@ -619,6 +668,7 @@ function SettingsPage() {
             security_margin_percent: margin,
             packaging_buffer_try: packaging,
             free_shipping_max_desi: maxDesi,
+            desi_tiers: desiTiers,
           },
         } as unknown as NonNullable<Json>,
       };
@@ -1075,6 +1125,95 @@ function SettingsPage() {
               <p className="text-xs text-muted-foreground sm:col-span-2">
                 <b>Mantık:</b> Müşteri sepet tutarı ücretsiz kargo barajını geçse bile, hesaplanan toplam desi <b>{shipping.free_shipping_max_desi}</b> değerini aşarsa kargo ücreti yansıtılır.
                 Güvenlik marjı (%), canlı API veya tablo fiyatının üzerine eklenen tampondur. Paketleme tamponu (₺) sipariş başına sabit eklenir.
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <CardTitle>Desi Kademe Tablosu</CardTitle>
+                  <CardDescription>Manuel desi modunda toplam sipariş desisine karşılık gelen kargo ücretleri.</CardDescription>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setShipping((s) => ({
+                      ...s,
+                      desi_tiers: [...s.desi_tiers, { min_desi: "", max_desi: "", price: "" }],
+                    }))
+                  }
+                >
+                  <Plus className="mr-2 h-4 w-4" /> Kademe Ekle
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-3 p-6">
+              <div className="hidden gap-2 text-xs font-medium text-muted-foreground sm:grid sm:grid-cols-[1fr_1fr_1fr_2.5rem]">
+                <span>Min. Desi</span>
+                <span>Maks. Desi (boş = sınırsız)</span>
+                <span>Kargo Ücreti (₺)</span>
+                <span />
+              </div>
+              {shipping.desi_tiers.map((tier, index) => (
+                <div key={index} className="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_2.5rem]">
+                  <Input
+                    aria-label={`${index + 1}. kademe minimum desi`}
+                    inputMode="decimal"
+                    value={tier.min_desi}
+                    onChange={(e) =>
+                      setShipping((s) => ({
+                        ...s,
+                        desi_tiers: s.desi_tiers.map((t, k) => (k === index ? { ...t, min_desi: e.target.value } : t)),
+                      }))
+                    }
+                    placeholder="0"
+                  />
+                  <Input
+                    aria-label={`${index + 1}. kademe maksimum desi`}
+                    inputMode="decimal"
+                    value={tier.max_desi}
+                    onChange={(e) =>
+                      setShipping((s) => ({
+                        ...s,
+                        desi_tiers: s.desi_tiers.map((t, k) => (k === index ? { ...t, max_desi: e.target.value } : t)),
+                      }))
+                    }
+                    placeholder="Sınırsız"
+                  />
+                  <Input
+                    aria-label={`${index + 1}. kademe kargo ücreti`}
+                    inputMode="decimal"
+                    value={tier.price}
+                    onChange={(e) =>
+                      setShipping((s) => ({
+                        ...s,
+                        desi_tiers: s.desi_tiers.map((t, k) => (k === index ? { ...t, price: e.target.value } : t)),
+                      }))
+                    }
+                    placeholder="0,00"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`${index + 1}. kademeyi kaldır`}
+                    onClick={() =>
+                      setShipping((s) => ({ ...s, desi_tiers: s.desi_tiers.filter((_, k) => k !== index) }))
+                    }
+                  >
+                    <Trash2 className="h-4 w-4 text-destructive" />
+                  </Button>
+                </div>
+              ))}
+              {shipping.desi_tiers.length === 0 && (
+                <p className="text-sm text-muted-foreground">Kademe yok. Boş bırakılırsa varsayılan desi tablosu kullanılır.</p>
+              )}
+              <p className="text-xs text-muted-foreground">
+                Toplam desi, sepetteki her satırın <b>adet × ürün desisi</b> toplamıdır. En üst kademeyi aşan desilerde son kademe ücreti uygulanır.
               </p>
             </CardContent>
           </Card>

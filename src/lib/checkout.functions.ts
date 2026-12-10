@@ -20,6 +20,8 @@ const customerSchema = z.object({
   company_name: z.string().trim().max(160).optional().default(""),
   tax_office: z.string().trim().max(120).optional().default(""),
   tax_number: z.string().trim().max(32).optional().default(""),
+  // Shipping calculation details (JSON stringified)
+  shipping_info: z.string().optional(),
 });
 
 const itemSchema = z
@@ -47,6 +49,28 @@ export type PlaceOrderResult = {
 
 function isNewSupabaseApiKey(value: string): boolean {
   return value.startsWith("sb_publishable_") || value.startsWith("sb_secret_");
+}
+
+type ParsedShippingInfo = {
+  shipping_cost: number;
+  total_desi: number;
+};
+
+/** Istemciden gelen dinamik kargo bilgisini güvenli biçimde çözer. */
+function parseShippingInfo(raw?: string): ParsedShippingInfo | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const shipping = Number(parsed["shipping_cost"]);
+    const desi = Number(parsed["total_desi"]);
+    if (!Number.isFinite(shipping) || shipping < 0 || shipping > 100_000) return null;
+    return {
+      shipping_cost: Math.round(shipping * 100) / 100,
+      total_desi: Number.isFinite(desi) && desi >= 0 ? desi : 0,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** Adds the anon apikey header while keeping the caller's bearer token when present. */
@@ -141,12 +165,46 @@ export const placeOrder = createServerFn({ method: "POST" })
         company_name: invoiceType === "corporate" ? data.customer.company_name : "",
         tax_office: invoiceType === "corporate" ? data.customer.tax_office : "",
         tax_number: taxNumber,
+        shipping_info: data.customer.shipping_info ?? null,
       },
       _items: data.items as unknown as Json,
     });
     if (error) throw new Error(error.message);
 
     const placed = result as PlaceOrderResult;
+
+    // Dinamik kargo (desi tabanlı) tutarını siparişe yansıt. RPC'nin sabit
+    // hesapladığı shipping_amount/total_amount, hesaplanan ücretle güncellenir.
+    const shippingInfo = parseShippingInfo(data.customer.shipping_info);
+    if (shippingInfo) {
+      try {
+        const { data: orderRow, error: readError } = await supabaseAdmin
+          .from("orders")
+          .select("subtotal, discount_amount, campaign_discount")
+          .eq("id", placed.order_id)
+          .single();
+        if (readError) throw readError;
+        const subtotal = Number(orderRow?.subtotal ?? 0);
+        const couponDiscount = Number(orderRow?.discount_amount ?? 0);
+        const campaignDiscount = Number(orderRow?.campaign_discount ?? 0);
+        const total = Math.max(
+          0,
+          Math.round((subtotal - campaignDiscount - couponDiscount + shippingInfo.shipping_cost) * 100) / 100,
+        );
+        const { error: updateError } = await supabaseAdmin
+          .from("orders")
+          .update({ shipping_amount: shippingInfo.shipping_cost, total_amount: total })
+          .eq("id", placed.order_id);
+        if (updateError) throw updateError;
+        placed.total = total;
+      } catch (shippingError) {
+        console.error(
+          "[checkout] dinamik kargo siparişe yazılamadı:",
+          shippingError instanceof Error ? shippingError.message : String(shippingError),
+        );
+      }
+    }
+
     try {
       const { notifyOrderPlaced, notifyOrderAlertAdmin } = await import("@/lib/order-emails.server");
       await notifyOrderPlaced({ orderId: placed.order_id });
