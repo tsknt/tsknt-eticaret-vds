@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Copy, FileText, Printer } from "lucide-react";
+import { BadgePercent, Copy, FileText, Printer } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,6 +13,15 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { getAdminStatus } from "@/lib/admin-auth";
 import { normalizeBankAccounts, formatIban, type BankAccount } from "@/lib/bank-accounts";
 import { cartSubtotal, type CartLine } from "@/lib/cart-math";
 import { formatTRY } from "@/lib/format";
@@ -22,6 +31,11 @@ import {
   type InvoiceBreakdown,
 } from "@/lib/invoice-math";
 import { vatRateFromSpecifications } from "@/lib/product-meta";
+import {
+  proformaConfigFromTheme,
+  proformaPrimaryColor,
+  type ProformaConfig,
+} from "@/lib/proforma-config";
 import {
   calculateShippingCost,
   extractShippingConfig,
@@ -62,8 +76,11 @@ type CustomerForm = {
   taxNumber: string;
   contactName: string;
   contact: string;
+  note: string;
   validityDays: string;
 };
+
+type ExtraDiscountType = "percent" | "amount";
 
 type SellerInfo = {
   storeName: string;
@@ -133,6 +150,8 @@ function nextQuoteNumber(): string {
 const formatDate = (date: Date) =>
   date.toLocaleDateString("tr-TR", { day: "2-digit", month: "long", year: "numeric" });
 
+const round2 = (value: number) => Math.round((Number.isFinite(value) ? value : 0) * 100) / 100;
+
 export function ProformaQuoteModal({
   open,
   onOpenChange,
@@ -163,6 +182,15 @@ export function ProformaQuoteModal({
     return map;
   }, [allProducts]);
 
+  const proformaConfig = useMemo(
+    () => proformaConfigFromTheme(settings?.theme_config),
+    [settings?.theme_config],
+  );
+  const primaryColor = useMemo(
+    () => proformaPrimaryColor(settings?.theme_config),
+    [settings?.theme_config],
+  );
+
   const pricedSubtotal = subtotal ?? cartSubtotal(lines);
   const [quoteNumber, setQuoteNumber] = useState("");
   const [form, setForm] = useState<CustomerForm>({
@@ -171,8 +199,12 @@ export function ProformaQuoteModal({
     taxNumber: "",
     contactName: "",
     contact: "",
+    note: "",
     validityDays: "7",
   });
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [discountType, setDiscountType] = useState<ExtraDiscountType>("percent");
+  const [discountInput, setDiscountInput] = useState("");
   const [calculatedShipping, setCalculatedShipping] = useState<number | null>(null);
   const [shippingPending, setShippingPending] = useState(false);
 
@@ -186,12 +218,34 @@ export function ProformaQuoteModal({
         taxNumber: initialCustomer?.taxNumber ?? "",
         contactName: initialCustomer?.contactName ?? "",
         contact: initialCustomer?.contact ?? "",
-        validityDays: "7",
+        note: "",
+        validityDays: String(proformaConfig.validity_days),
       });
+      setDiscountType("percent");
+      setDiscountInput("");
       setQuoteNumber(nextQuoteNumber());
     }
     previousOpen.current = open;
-  }, [open, initialCustomer]);
+  }, [open, initialCustomer, proformaConfig.validity_days]);
+
+  // Yönetici oturumunda ekstra teklif iskontosu alanı gösterilir.
+  useEffect(() => {
+    if (!open) {
+      setIsAdmin(false);
+      return;
+    }
+    let cancelled = false;
+    void getAdminStatus()
+      .then((status) => {
+        if (!cancelled) setIsAdmin(status.isAdmin);
+      })
+      .catch(() => {
+        if (!cancelled) setIsAdmin(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
 
   // Ödeme ekranından kargo verilmediyse desi tabanlı hesaplamayı modal içinde yap.
   useEffect(() => {
@@ -252,19 +306,35 @@ export function ProformaQuoteModal({
   const effectiveShipping = shipping ?? calculatedShipping ?? fallbackShipping;
   const waitingForShipping = shipping == null && shippingPending;
 
-  const breakdown = useMemo(
+  const lineInputs = useMemo(
     () =>
-      calculateInvoiceBreakdown(
-        lines.map((line) => ({
-          title: line.title,
-          quantity: line.quantity,
-          unit_price: line.price,
-          vat_rate: vatRateFromSpecifications(productMap.get(line.productId)?.specifications),
-        })),
-        totalDiscount,
-        effectiveShipping,
-      ),
-    [lines, totalDiscount, effectiveShipping, productMap],
+      lines.map((line) => ({
+        title: line.title,
+        quantity: line.quantity,
+        unit_price: line.price,
+        vat_rate: vatRateFromSpecifications(productMap.get(line.productId)?.specifications),
+      })),
+    [lines, productMap],
+  );
+
+  const baseBreakdown = useMemo(
+    () => calculateInvoiceBreakdown(lineInputs, totalDiscount, effectiveShipping),
+    [lineInputs, totalDiscount, effectiveShipping],
+  );
+
+  const discountBase = Math.max(0, baseBreakdown.totals.gross - baseBreakdown.totals.discount);
+  const parsedDiscount = Number(String(discountInput).replace(",", "."));
+  const extraDiscountAmount =
+    isAdmin && Number.isFinite(parsedDiscount) && parsedDiscount > 0
+      ? discountType === "percent"
+        ? round2(discountBase * (Math.min(100, parsedDiscount) / 100))
+        : Math.min(round2(parsedDiscount), discountBase)
+      : 0;
+  const discountWithExtra = round2(totalDiscount + extraDiscountAmount);
+
+  const breakdown = useMemo(
+    () => calculateInvoiceBreakdown(lineInputs, discountWithExtra, effectiveShipping),
+    [lineInputs, discountWithExtra, effectiveShipping],
   );
 
   const rows = useMemo<QuoteRow[]>(
@@ -324,6 +394,10 @@ export function ProformaQuoteModal({
     breakdown,
     shipping: effectiveShipping,
     bankAccounts,
+    config: proformaConfig,
+    primaryColor,
+    couponDiscount: Math.min(totalDiscount, breakdown.totals.discount),
+    extraDiscount: extraDiscountAmount,
   };
 
   const copyText = buildQuoteText(documentData);
@@ -343,7 +417,7 @@ export function ProformaQuoteModal({
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <FileText className="h-5 w-5" /> Kurumsal Proforma Teklif
+              <FileText className="h-5 w-5" style={{ color: primaryColor }} /> {proformaConfig.document_title}
             </DialogTitle>
             <DialogDescription>
               Teklif numarası <b className="text-foreground">{quoteNumber || "oluşturuluyor…"}</b> ·
@@ -430,10 +504,68 @@ export function ProformaQuoteModal({
                     className="h-11 rounded-none"
                   />
                 </Field>
+                <div className="sm:col-span-2">
+                  <Field label="Teklif Notu / Özel Fiyat Talebi" htmlFor="proforma-note">
+                    <Textarea
+                      id="proforma-note"
+                      rows={3}
+                      value={form.note}
+                      onChange={(event) =>
+                        setForm((current) => ({ ...current, note: event.target.value }))
+                      }
+                      placeholder="Adet, teslimat veya özel fiyat beklentilerinizi yazabilirsiniz."
+                    />
+                  </Field>
+                </div>
               </div>
+
+              {isAdmin && (
+                <div className="space-y-3 border border-dashed p-3">
+                  <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    <BadgePercent className="h-4 w-4" /> Ekstra Teklif İskontosu (yalnızca yönetici)
+                  </p>
+                  <div className="flex flex-wrap items-end gap-2">
+                    <div className="w-28">
+                      <Field label="Tür" htmlFor="proforma-discount-type">
+                        <Select
+                          value={discountType}
+                          onValueChange={(value) => setDiscountType(value as ExtraDiscountType)}
+                        >
+                          <SelectTrigger id="proforma-discount-type" className="h-11 rounded-none">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="percent">Yüzde (%)</SelectItem>
+                            <SelectItem value="amount">Tutar (₺)</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </Field>
+                    </div>
+                    <div className="w-36">
+                      <Field label="Değer" htmlFor="proforma-discount-value">
+                        <Input
+                          id="proforma-discount-value"
+                          inputMode="decimal"
+                          value={discountInput}
+                          onChange={(event) => setDiscountInput(event.target.value)}
+                          placeholder={discountType === "percent" ? "0" : "0,00"}
+                          className="h-11 rounded-none"
+                        />
+                      </Field>
+                    </div>
+                    <p className="pb-3 text-xs text-muted-foreground">
+                      Uygulanan iskonto:{" "}
+                      <b className="text-foreground">{formatTRY(extraDiscountAmount)}</b>
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
 
-            <aside className="space-y-3 border bg-stone p-4 text-sm">
+            <aside
+              className="space-y-3 border bg-stone p-4 text-sm"
+              style={{ borderTopColor: primaryColor, borderTopWidth: 3 }}
+            >
               <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Teklif özeti
               </p>
@@ -441,10 +573,16 @@ export function ProformaQuoteModal({
                 <span>Ara toplam</span>
                 <span>{formatTRY(breakdown.totals.gross)}</span>
               </div>
-              {breakdown.totals.discount > 0 && (
+              {totalDiscount > 0 && (
                 <div className="flex justify-between gap-3 text-sale">
-                  <span>İndirim</span>
-                  <span>−{formatTRY(breakdown.totals.discount)}</span>
+                  <span>Sepet / kupon indirimi</span>
+                  <span>−{formatTRY(Math.min(totalDiscount, breakdown.totals.discount))}</span>
+                </div>
+              )}
+              {extraDiscountAmount > 0 && (
+                <div className="flex justify-between gap-3 text-sale">
+                  <span>Ekstra teklif iskontosu</span>
+                  <span>−{formatTRY(extraDiscountAmount)}</span>
                 </div>
               )}
               <div className="flex justify-between gap-3">
@@ -472,7 +610,7 @@ export function ProformaQuoteModal({
               <p className="text-[11px] leading-4 text-muted-foreground">
                 Geçerlilik: {validityDays} gün · {formatDate(validUntil)}
               </p>
-              {bankAccounts.length > 0 && (
+              {proformaConfig.show_bank_accounts && bankAccounts.length > 0 && (
                 <div className="space-y-1 border-t pt-2 text-[11px] text-muted-foreground">
                   <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                     Banka / IBAN
@@ -616,6 +754,10 @@ type ProformaDocumentData = {
   breakdown: InvoiceBreakdown;
   shipping: number;
   bankAccounts: BankAccount[];
+  config: ProformaConfig;
+  primaryColor: string;
+  couponDiscount: number;
+  extraDiscount: number;
 };
 
 function ProformaDocument({
@@ -628,6 +770,10 @@ function ProformaDocument({
   rows,
   breakdown,
   bankAccounts,
+  config,
+  primaryColor,
+  couponDiscount,
+  extraDiscount,
 }: ProformaDocumentData) {
   const customerTitle = customer.companyName.trim() || customer.contactName.trim() || "Müşteri";
 
@@ -642,7 +788,7 @@ function ProformaDocument({
           justifyContent: "space-between",
           alignItems: "flex-start",
           gap: 24,
-          borderBottom: "2px solid #111",
+          borderBottom: `2px solid ${primaryColor}`,
           paddingBottom: 16,
         }}
       >
@@ -670,7 +816,7 @@ function ProformaDocument({
           )}
         </div>
         <div style={{ textAlign: "right", flexShrink: 0 }}>
-          <p style={{ fontSize: 18, fontWeight: 700, letterSpacing: 1, margin: 0 }}>PROFORMA TEKLİF</p>
+          <p style={{ fontSize: 18, fontWeight: 700, letterSpacing: 1, margin: 0, color: primaryColor }}>{config.document_title}</p>
           <p style={{ margin: "8px 0 0" }}>
             <b>Teklif No:</b> {quoteNumber || "—"}
           </p>
@@ -698,6 +844,11 @@ function ProformaDocument({
             </p>
           )}
           {customer.contact.trim() && <p style={{ margin: "3px 0 0" }}>{customer.contact}</p>}
+          {customer.note.trim() && (
+            <p style={{ margin: "6px 0 0", whiteSpace: "pre-line" }}>
+              <b>Not:</b> {customer.note.trim()}
+            </p>
+          )}
         </div>
         <div style={{ flex: 1, border: "1px solid #d4d4d4", padding: 12 }}>
           <p style={{ fontWeight: 700, margin: 0, marginBottom: 6 }}>Teklif Bilgileri</p>
@@ -709,7 +860,7 @@ function ProformaDocument({
 
       <table style={{ width: "100%", borderCollapse: "collapse", marginTop: 18, fontSize: 11 }}>
         <thead>
-          <tr style={{ backgroundColor: "#f0efec", textAlign: "left" }}>
+          <tr style={{ backgroundColor: "#f0efec", textAlign: "left", borderBottom: `1px solid ${primaryColor}` }}>
             <th style={thStyle}>Ürün</th>
             <th style={thStyle}>SKU</th>
             <th style={rightThStyle}>Adet</th>
@@ -767,8 +918,11 @@ function ProformaDocument({
 
         <div style={{ width: 280, flexShrink: 0, border: "1px solid #d4d4d4", padding: 12 }}>
           <TotalRow label="Ara toplam" value={formatTRY(breakdown.totals.gross)} />
-          {breakdown.totals.discount > 0 && (
-            <TotalRow label="İndirim" value={`−${formatTRY(breakdown.totals.discount)}`} />
+          {couponDiscount > 0 && (
+            <TotalRow label="Sepet / kupon indirimi" value={`−${formatTRY(couponDiscount)}`} />
+          )}
+          {extraDiscount > 0 && (
+            <TotalRow label="Ekstra teklif iskontosu" value={`−${formatTRY(extraDiscount)}`} />
           )}
           <TotalRow
             label="Kargo"
@@ -782,23 +936,42 @@ function ProformaDocument({
         </div>
       </section>
 
-      <section style={{ marginTop: 18, borderTop: "1px solid #d4d4d4", paddingTop: 12 }}>
-        <p style={{ fontWeight: 700, margin: 0, marginBottom: 6 }}>Banka / IBAN Bilgileri</p>
-        {bankAccounts.length > 0 ? (
-          <div style={{ display: "grid", gap: 4 }}>
-            {bankAccounts.map((account) => (
-              <p key={account.iban} style={{ margin: 0 }}>
-                <b>{account.bank_name || "Banka"}</b>
-                {account.account_holder && <span> · {account.account_holder}</span>}
-                <span> · IBAN: {formatIban(account.iban)}</span>
-                {account.currency !== "TL" && <span> ({account.currency})</span>}
-              </p>
-            ))}
-          </div>
-        ) : (
-          <p style={{ margin: 0 }}>Banka hesap bilgileri mağaza tarafından ayrıca iletilecektir.</p>
-        )}
-      </section>
+      {config.show_bank_accounts && (
+        <section style={{ marginTop: 18, borderTop: "1px solid #d4d4d4", paddingTop: 12 }}>
+          <p style={{ fontWeight: 700, margin: 0, marginBottom: 6 }}>Banka / IBAN Bilgileri</p>
+          {bankAccounts.length > 0 ? (
+            <div style={{ display: "grid", gap: 4 }}>
+              {bankAccounts.map((account) => (
+                <p key={account.iban} style={{ margin: 0 }}>
+                  <b>{account.bank_name || "Banka"}</b>
+                  {account.account_holder && <span> · {account.account_holder}</span>}
+                  <span> · IBAN: {formatIban(account.iban)}</span>
+                  {account.currency !== "TL" && <span> ({account.currency})</span>}
+                </p>
+              ))}
+            </div>
+          ) : (
+            <p style={{ margin: 0 }}>Banka hesap bilgileri mağaza tarafından ayrıca iletilecektir.</p>
+          )}
+        </section>
+      )}
+
+      {config.terms_text.trim() && (
+        <section style={{ marginTop: 16, borderTop: "1px solid #d4d4d4", paddingTop: 10 }}>
+          <p style={{ fontWeight: 700, margin: 0, marginBottom: 4 }}>Teklif Şartları</p>
+          <p style={{ margin: 0, whiteSpace: "pre-line", color: "#333" }}>{config.terms_text}</p>
+        </section>
+      )}
+
+      {config.stamp_image_url && (
+        <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 16 }}>
+          <img
+            src={config.stamp_image_url}
+            alt="Kaşe / İmza"
+            style={{ maxHeight: 96, maxWidth: 200, objectFit: "contain" }}
+          />
+        </div>
+      )}
 
       <footer style={{ marginTop: 22, borderTop: "1px solid #d4d4d4", paddingTop: 10, color: "#666", fontSize: 10 }}>
         <p style={{ margin: 0 }}>
@@ -848,10 +1021,23 @@ function TotalRow({
 }
 
 function buildQuoteText(data: ProformaDocumentData): string {
-  const { seller, customer, rows, breakdown, bankAccounts, quoteNumber, quoteDate, validUntil, validityDays } = data;
+  const {
+    seller,
+    customer,
+    rows,
+    breakdown,
+    bankAccounts,
+    quoteNumber,
+    quoteDate,
+    validUntil,
+    validityDays,
+    config,
+    couponDiscount,
+    extraDiscount,
+  } = data;
   const lines: string[] = [];
 
-  lines.push(`${seller.storeName} — PROFORMA TEKLİF`);
+  lines.push(`${seller.storeName} — ${config.document_title}`);
   if (seller.address) lines.push(seller.address);
   const sellerContact = [
     seller.phone ? `Tel: ${seller.phone}` : "",
@@ -880,6 +1066,7 @@ function buildQuoteText(data: ProformaDocumentData): string {
   if (customer.taxOffice) lines.push(`Vergi Dairesi: ${customer.taxOffice}`);
   if (customer.taxNumber) lines.push(`VKN / TCKN: ${customer.taxNumber}`);
   if (customer.contact) lines.push(`İletişim: ${customer.contact}`);
+  if (customer.note.trim()) lines.push(`Not: ${customer.note.trim()}`);
   if (customerName) lines.push("");
 
   lines.push("ÜRÜNLER");
@@ -895,8 +1082,11 @@ function buildQuoteText(data: ProformaDocumentData): string {
   lines.push("");
 
   lines.push(`Ara toplam: ${formatTRY(breakdown.totals.gross)}`);
-  if (breakdown.totals.discount > 0) {
-    lines.push(`İndirim: −${formatTRY(breakdown.totals.discount)}`);
+  if (couponDiscount > 0) {
+    lines.push(`Sepet / kupon indirimi: −${formatTRY(couponDiscount)}`);
+  }
+  if (extraDiscount > 0) {
+    lines.push(`Ekstra teklif iskontosu: −${formatTRY(extraDiscount)}`);
   }
   lines.push(
     `Kargo: ${breakdown.shipping.gross === 0 ? "Ücretsiz" : formatTRY(breakdown.shipping.gross)}`,
@@ -914,13 +1104,19 @@ function buildQuoteText(data: ProformaDocumentData): string {
   });
   lines.push("");
 
-  if (bankAccounts.length > 0) {
+  if (config.show_bank_accounts && bankAccounts.length > 0) {
     lines.push("BANKA / IBAN");
     bankAccounts.forEach((account) => {
       lines.push(
         `- ${account.bank_name || "Banka"}${account.account_holder ? ` · ${account.account_holder}` : ""} · IBAN: ${formatIban(account.iban)}${account.currency !== "TL" ? ` (${account.currency})` : ""}`,
       );
     });
+    lines.push("");
+  }
+
+  if (config.terms_text.trim()) {
+    lines.push("TEKLİF ŞARTLARI");
+    lines.push(config.terms_text.trim());
     lines.push("");
   }
 

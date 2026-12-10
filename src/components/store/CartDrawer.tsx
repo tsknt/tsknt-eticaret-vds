@@ -220,7 +220,10 @@ export function CartDrawer() {
               type="button"
               variant="outline"
               className="h-11 w-full rounded-none uppercase tracking-wider"
-              onClick={() => setProformaOpen(true)}
+              onClick={() => {
+                setDrawerOpen(false);
+                setProformaOpen(true);
+              }}
             >
               <FileText className="h-4 w-4" /> Kurumsal Proforma Teklif Al
             </Button>

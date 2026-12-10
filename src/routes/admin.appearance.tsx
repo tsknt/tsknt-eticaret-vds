@@ -141,10 +141,17 @@ function AppearancePage() {
         !Array.isArray(settings.homepage_config)
           ? (settings.homepage_config as Record<string, unknown>)
           : {};
+      // Keep config keys this screen does not edit (shipping, proforma, payment, WhatsApp…).
+      const rawTheme =
+        settings.theme_config &&
+        typeof settings.theme_config === "object" &&
+        !Array.isArray(settings.theme_config)
+          ? (settings.theme_config as Record<string, unknown>)
+          : {};
       const { error } = await supabase
         .from("store_settings")
         .update({
-          theme_config: theme as unknown as NonNullable<Json>,
+          theme_config: { ...rawTheme, ...theme } as unknown as NonNullable<Json>,
           homepage_config: { ...rawHomepage, ...homepage } as unknown as NonNullable<Json>,
           homepage_sections: sections as unknown as Json,
         })

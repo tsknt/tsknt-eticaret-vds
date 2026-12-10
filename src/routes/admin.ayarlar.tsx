@@ -25,6 +25,11 @@ import { DEFAULT_PAYTR_LINK_DESCRIPTION } from "@/lib/payment-link";
 import { normalizeGa4MeasurementId, normalizeMetaPixelId } from "@/lib/marketing";
 import { normalizeTheme } from "@/lib/theme";
 import { DEFAULT_DESI_TIERS } from "@/lib/shipping-calculator";
+import {
+  DEFAULT_PROFORMA_CONFIG,
+  normalizeProformaConfig,
+  proformaConfigFromTheme,
+} from "@/lib/proforma-config";
 import { DEFAULT_STORE_NAME } from "@/lib/store-head";
 import {
   DEFAULT_WHATSAPP_GREETING, normalizeStoreWhatsappPhone, normalizeWhatsAppPosition, type WhatsAppPosition,
@@ -137,6 +142,11 @@ type GeneralForm = {
   company_tax_office: string;
   company_tax_number: string;
   map_coordinates: string;
+  proforma_title: string;
+  proforma_validity_days: string;
+  proforma_terms_text: string;
+  proforma_stamp_image_url: string;
+  proforma_show_bank_accounts: boolean;
   show_product_sku: boolean;
   ga4_measurement_id: string;
   meta_pixel_id: string;
@@ -225,6 +235,11 @@ const emptyGeneral: GeneralForm = {
   company_tax_office: "",
   company_tax_number: "",
   map_coordinates: "",
+  proforma_title: DEFAULT_PROFORMA_CONFIG.document_title,
+  proforma_validity_days: String(DEFAULT_PROFORMA_CONFIG.validity_days),
+  proforma_terms_text: DEFAULT_PROFORMA_CONFIG.terms_text,
+  proforma_stamp_image_url: DEFAULT_PROFORMA_CONFIG.stamp_image_url,
+  proforma_show_bank_accounts: DEFAULT_PROFORMA_CONFIG.show_bank_accounts,
   show_product_sku: true,
   ga4_measurement_id: "",
   meta_pixel_id: "",
@@ -328,6 +343,7 @@ const money = (value: string): number | null => {
 function toGeneralForm(d: StoreRow): GeneralForm {
   const hp = normalizeHomepage(d.homepage_config);
   const hpRaw = record(d.homepage_config);
+  const proforma = proformaConfigFromTheme(d.theme_config);
   return {
     store_name: d.store_name,
     currency: d.currency ?? "TRY",
@@ -346,6 +362,11 @@ function toGeneralForm(d: StoreRow): GeneralForm {
     company_tax_office: str(hpRaw["company_tax_office"]),
     company_tax_number: str(hpRaw["company_tax_number"]),
     map_coordinates: hp.map_coordinates,
+    proforma_title: proforma.document_title,
+    proforma_validity_days: String(proforma.validity_days),
+    proforma_terms_text: proforma.terms_text,
+    proforma_stamp_image_url: proforma.stamp_image_url,
+    proforma_show_bank_accounts: proforma.show_bank_accounts,
     show_product_sku: d.show_product_sku,
     ga4_measurement_id: d.ga4_measurement_id ?? "",
     meta_pixel_id: d.meta_pixel_id ?? "",
@@ -528,6 +549,13 @@ function SettingsPage() {
 
       const rawHomepage = record(store.homepage_config);
       const rawTheme = record(store.theme_config);
+      const proformaConfig = normalizeProformaConfig({
+        document_title: general.proforma_title,
+        validity_days: general.proforma_validity_days,
+        terms_text: general.proforma_terms_text,
+        stamp_image_url: general.proforma_stamp_image_url,
+        show_bank_accounts: general.proforma_show_bank_accounts,
+      });
 
       const payload = {
         store_name: general.store_name.trim() || DEFAULT_STORE_NAME,
@@ -555,6 +583,11 @@ function SettingsPage() {
           map_coordinates: general.map_coordinates.trim(),
           header_logo_height: clampLogoHeight(general.header_logo_height),
           footer_logo_height: clampLogoHeight(general.footer_logo_height),
+        } as unknown as NonNullable<Json>,
+        theme_config: {
+          ...rawTheme,
+          ...normalizeTheme(store.theme_config),
+          proforma_config: proformaConfig,
         } as unknown as NonNullable<Json>,
       };
 
@@ -990,6 +1023,65 @@ function SettingsPage() {
               <F id="company-tax-office" label="Vergi Dairesi (proforma teklif)"><Input id="company-tax-office" value={general.company_tax_office} onChange={setField(setGeneral, "company_tax_office")} placeholder="Örn. Beşiktaş" /></F>
               <F id="company-tax-number" label="Vergi No / TCKN (proforma teklif)"><Input id="company-tax-number" inputMode="numeric" maxLength={11} value={general.company_tax_number} onChange={setField(setGeneral, "company_tax_number")} placeholder="VKN veya TCKN" /></F>
               <F id="map-coords" label="Harita Koordinatı (Enlem, Boylam)"><Input id="map-coords" value={general.map_coordinates} onChange={setField(setGeneral, "map_coordinates")} placeholder="41.024567, 29.123456" /></F>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Proforma Teklif Ayarları</CardTitle>
+              <CardDescription>
+                Proforma belgesinin başlığı, geçerlilik süresi, şartları ve kaşe görseli.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-5 p-6 sm:grid-cols-2">
+              <F id="proforma-title" label="Belge Başlığı">
+                <Input
+                  id="proforma-title"
+                  value={general.proforma_title}
+                  onChange={setField(setGeneral, "proforma_title")}
+                  placeholder={DEFAULT_PROFORMA_CONFIG.document_title}
+                />
+              </F>
+              <F id="proforma-validity" label="Varsayılan Geçerlilik Süresi (Gün)">
+                <Input
+                  id="proforma-validity"
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={general.proforma_validity_days}
+                  onChange={setField(setGeneral, "proforma_validity_days")}
+                />
+              </F>
+              <div className="sm:col-span-2">
+                <F id="proforma-terms" label="Teklif Şartları ve Teslimat Notları">
+                  <Textarea
+                    id="proforma-terms"
+                    rows={4}
+                    value={general.proforma_terms_text}
+                    onChange={setField(setGeneral, "proforma_terms_text")}
+                    placeholder="Ödeme, teslimat, stok ve fiyat geçerliliği ile ilgili notlar..."
+                  />
+                </F>
+              </div>
+              <div className="sm:col-span-2">
+                <F id="proforma-stamp" label="Kaşe / İmza Görsel URL'i (opsiyonel)">
+                  <Input
+                    id="proforma-stamp"
+                    value={general.proforma_stamp_image_url}
+                    onChange={setField(setGeneral, "proforma_stamp_image_url")}
+                    placeholder="https://.../kase.png"
+                  />
+                </F>
+              </div>
+              <div className="sm:col-span-2">
+                <Toggle
+                  label="Proformada banka / IBAN bilgilerini göster"
+                  checked={general.proforma_show_bank_accounts}
+                  onChange={(value) =>
+                    setGeneral((current) => ({ ...current, proforma_show_bank_accounts: value }))
+                  }
+                />
+              </div>
             </CardContent>
           </Card>
 
