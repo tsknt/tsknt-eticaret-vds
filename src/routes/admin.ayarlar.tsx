@@ -982,7 +982,7 @@ function SettingsPage() {
             </CardContent>
           </Card>
 
-          <SaveBar onSave={() => saveGeneral.mutate()} disabled={generalDisabled} pending={saveGeneral.isPending} />
+          <SaveBar onSave={() => saveGeneral.mutate()} disabled={generalDisabled} pending={saveGeneral.isPending} label="Genel Ayarları Kaydet" />
         </TabsContent>
 
         {/* ===== ÖDEME ===== */}
@@ -1071,7 +1071,7 @@ function SettingsPage() {
             </CardContent>
           </Card>
 
-          <SaveBar onSave={() => savePayment.mutate()} disabled={paymentDisabled} pending={savePayment.isPending} />
+          <SaveBar onSave={() => savePayment.mutate()} disabled={paymentDisabled} pending={savePayment.isPending} label="Ödeme Ayarlarını Kaydet" />
         </TabsContent>
 
         {/* ===== KARGO ===== */}
@@ -1259,7 +1259,7 @@ function SettingsPage() {
             />
           </Card>
 
-          <SaveBar onSave={() => saveShipping.mutate()} disabled={shippingDisabled} pending={saveShipping.isPending} />
+          <SaveBar onSave={() => saveShipping.mutate()} disabled={shippingDisabled} pending={saveShipping.isPending} label="Kargo Ayarlarını Kaydet" />
         </TabsContent>
 
         {/* ===== E-POSTA ===== */}
@@ -1317,7 +1317,7 @@ function SettingsPage() {
             <EmailTemplatesPanel />
           </div>
 
-          <SaveBar onSave={() => saveEmail.mutate()} disabled={emailDisabled} pending={saveEmail.isPending} />
+          <SaveBar onSave={() => saveEmail.mutate()} disabled={emailDisabled} pending={saveEmail.isPending} label="E-posta Ayarlarını Kaydet" />
         </TabsContent>
 
         {/* ===== WHATSAPP ===== */}
@@ -1383,19 +1383,29 @@ function SettingsPage() {
             </CardContent>
           </Card>
 
-          <SaveBar onSave={() => saveWhatsApp.mutate()} disabled={whatsAppDisabled} pending={saveWhatsApp.isPending} />
+          <SaveBar onSave={() => saveWhatsApp.mutate()} disabled={whatsAppDisabled} pending={saveWhatsApp.isPending} label="WhatsApp Ayarlarını Kaydet" />
         </TabsContent>
       </Tabs>
     </div>
   );
 }
 
-function SaveBar({ onSave, disabled, pending }: { onSave: () => void; disabled?: boolean; pending: boolean }) {
+function SaveBar({
+  onSave,
+  disabled,
+  pending,
+  label = "Kaydet",
+}: {
+  onSave: () => void;
+  disabled?: boolean;
+  pending: boolean;
+  label?: string;
+}) {
   return (
     <div className="flex justify-end">
       <Button onClick={onSave} disabled={disabled}>
         {pending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-        Bu Bölümü Kaydet
+        {label}
       </Button>
     </div>
   );

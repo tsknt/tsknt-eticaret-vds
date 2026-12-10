@@ -28,6 +28,7 @@ const OPERATIONS: { value: BulkPriceOperation; label: string }[] = [
   { value: "decrease", label: "Kalıcı Fiyat İndirimi" },
   { value: "campaign_start", label: "Kampanya / İndirim Başlat" },
   { value: "campaign_end", label: "Kampanyayı Bitir (Liste Fiyatına Dön)" },
+  { value: "temp_increase", label: "Geçici Fiyat Artışı Başlat" },
 ];
 
 const ROUNDINGS: { value: BulkRounding; label: string }[] = [
@@ -183,6 +184,12 @@ export function BulkPricingDialog({
                 {OPERATIONS.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
               </SelectContent>
             </Select>
+            {operation === "temp_increase" && (
+              <p className="text-xs text-muted-foreground sm:col-span-2">
+                Mevcut fiyat gizli bir yedekte saklanır ve girilen değer kadar artırılır. Vitrinde üstü çizili
+                liste fiyatı gösterilmez; <strong>Kampanyayı Bitir</strong> ile orijinal fiyata dönülür.
+              </p>
+            )}
           </div>
           {needsAmount && (
             <>

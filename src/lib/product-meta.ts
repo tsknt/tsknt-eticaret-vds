@@ -79,9 +79,16 @@ export function vatRateFromSpecifications(raw: unknown): VatRate {
   return DEFAULT_VAT_RATE;
 }
 
+/** Toplu geçici fiyat artışında orijinal base_price'ı saklayan iç anahtar. */
+export const TEMP_PRICE_BACKUP_KEY = "_temp_price_backup";
+
+export function isTempPriceBackupKey(key: string): boolean {
+  return key.trim().toLocaleLowerCase("tr") === TEMP_PRICE_BACKUP_KEY;
+}
+
 export function isInternalSpecKey(key: string): boolean {
   const normalized = key.trim().toLocaleLowerCase("tr");
-  return normalized.startsWith(PREFIX) || normalized === KEYS.vatRate;
+  return normalized.startsWith(PREFIX) || normalized === KEYS.vatRate || isTempPriceBackupKey(key);
 }
 
 const SENSITIVE_KEYS = new Set<string>([KEYS.priceMode, KEYS.supplier, KEYS.marginPercent]);
@@ -156,7 +163,7 @@ export function splitProductSpecifications(raw: unknown): { specs: Spec[]; meta:
       const { key, value } = item as { key?: unknown; value?: unknown };
       if (typeof key !== "string") continue;
       const text = asText(value);
-      if (isInternalSpecKey(key)) {
+      if (isInternalSpecKey(key) && !isTempPriceBackupKey(key)) {
         values.set(key.trim().toLocaleLowerCase("tr"), text);
       } else {
         specs.push({ key, value: text });
@@ -168,6 +175,11 @@ export function splitProductSpecifications(raw: unknown): { specs: Spec[]; meta:
     !Array.isArray(raw) && raw && typeof raw === "object"
       ? (raw as Record<string, unknown>)
       : null;
+  if (objectRaw) {
+    for (const [key, value] of Object.entries(objectRaw)) {
+      if (isTempPriceBackupKey(key)) specs.push({ key, value: asText(value) });
+    }
+  }
   return {
     specs,
     meta: {
@@ -184,7 +196,9 @@ export function splitProductSpecifications(raw: unknown): { specs: Spec[]; meta:
 }
 
 export function mergeProductSpecifications(specs: readonly Spec[], meta: ProductMeta): Spec[] {
-  const visible = specs.filter((spec) => !isInternalSpecKey(spec.key));
+  const visible = specs.filter(
+    (spec) => !isInternalSpecKey(spec.key) || isTempPriceBackupKey(spec.key),
+  );
   return [
     ...visible.map((spec) => ({ key: spec.key, value: spec.value })),
     { key: KEYS.seoTitle, value: meta.seoTitle.trim() },

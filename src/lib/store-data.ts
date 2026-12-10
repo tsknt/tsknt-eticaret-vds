@@ -15,7 +15,7 @@ import {
   type AttributeGroup,
   type VariantAttributes,
 } from "@/lib/variant-attributes";
-import { isSensitiveSpecKey } from "@/lib/product-meta";
+import { isSensitiveSpecKey, isTempPriceBackupKey } from "@/lib/product-meta";
 
 export type StoreVariant = {
   id: string;
@@ -192,7 +192,12 @@ function toProduct(p: RawProduct): StoreProduct {
     compare_at_price: rest.compare_at_price != null ? Number(rest.compare_at_price) : null,
     specifications: Array.isArray(rest.specifications)
       ? (rest.specifications as Spec[]).filter(
-          (s) => s && typeof s.key === "string" && s.key.trim() && !isSensitiveSpecKey(s.key),
+          (s) =>
+            s &&
+            typeof s.key === "string" &&
+            s.key.trim() &&
+            !isSensitiveSpecKey(s.key) &&
+            !isTempPriceBackupKey(s.key),
         )
       : [],
     images: [...product_images].sort((a, b) => a.sort_order - b.sort_order).map((i) => i.image_url),
