@@ -27,6 +27,7 @@ import {
   fetchGeliverOffers,
   type GeliverOfferItem,
 } from "@/lib/geliver.functions";
+import { createShipmentLabel } from "@/lib/shipping-provider.functions";
 import { ADMIN_ORDER_STATUSES, updateOrderStatusAdmin } from "@/lib/admin-orders.functions";
 import {
   AlertDialog,
@@ -238,6 +239,19 @@ function OrderDialog({ order, isFullAdmin, onClose }: { order: Order; isFullAdmi
       if (!res.ok) { toast.error(res.error); return; }
       toast.success(`${res.carrierName} kargo barkodu oluşturuldu`);
       setForm((f) => ({ ...f, cargo_company: res.carrierName, tracking_number: res.trackingNumber }));
+      refresh();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  // Yönetici kargo ayarlarındaki sağlayıcı (Geliver / Kargonomi / özel webhook)
+  // üzerinden barkod oluşturur; başarıda form ve sipariş kaydı güncellenir.
+  const createLiveLabel = useMutation({
+    mutationFn: async () => createShipmentLabel({ data: { orderId: order.id } }),
+    onSuccess: (res) => {
+      if (!res.ok) { toast.error(res.error); return; }
+      toast.success(`${res.cargo_company} canlı kargo barkodu oluşturuldu`);
+      setForm((f) => ({ ...f, cargo_company: res.cargo_company, tracking_number: res.tracking_number }));
       refresh();
     },
     onError: (e: Error) => toast.error(e.message),
@@ -558,6 +572,30 @@ function OrderDialog({ order, isFullAdmin, onClose }: { order: Order; isFullAdmi
                 Seçilen yöntemde sipariş durumu otomatik olarak "Kargoda / Dağıtımda" (shipped) olarak kaydedilir; harici kargo API çağrılmaz.
               </p>
             )}
+          </section>
+        )}
+
+        {isFullAdmin && !order.barcode_url && (
+          <section className="space-y-3 rounded-lg border border-primary/25 bg-primary/5 p-4" aria-label="Canlı kargo barkodu">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Package className="h-5 w-5" />
+                <div>
+                  <h3 className="font-semibold">Canlı Kargo Barkodu</h3>
+                  <p className="text-xs text-muted-foreground">
+                    Kargo ayarlarında seçili sağlayıcı ile gönderi oluşturup takip numarası ve barkodu kaydeder.
+                  </p>
+                </div>
+              </div>
+              <Button
+                type="button"
+                onClick={() => createLiveLabel.mutate()}
+                disabled={createLiveLabel.isPending || order.status === "cancelled" || order.status === "refunded"}
+              >
+                {createLiveLabel.isPending ? <Loader2 className="animate-spin" /> : <Package />}
+                Canlı Kargo Barkodu Oluştur
+              </Button>
+            </div>
           </section>
         )}
 

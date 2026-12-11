@@ -37,6 +37,10 @@ import {
 import { CARGO_CARRIERS } from "@/lib/shipping";
 import { normalizeEmailProvider, type EmailProvider } from "@/lib/email";
 import { sendTestEmail } from "@/lib/email.functions";
+import {
+  getShippingProviderStatus,
+  testShippingProviderConnection,
+} from "@/lib/shipping-provider.functions";
 import { sendTestWhatsApp } from "@/lib/whatsapp.server";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -107,6 +111,7 @@ const DEFAULT_WHATSAPP_TEMPLATE =
 const SHIPPING_PROVIDERS = [
   { value: "geliver", label: "Geliver.io" },
   { value: "kargonomi", label: "Kargonomi" },
+  { value: "custom_webhook", label: "Özel REST Webhook" },
   { value: "navlungo", label: "Navlungo" },
   { value: "shipentegra", label: "ShipEntegra" },
   { value: "manual", label: "Özel / Manuel Desi Tablosu" },
@@ -183,6 +188,12 @@ type ShippingForm = {
   security_margin_percent: string;
   packaging_buffer_try: string;
   free_shipping_max_desi: string;
+  // Canlı API gönderici deposu
+  sender_warehouse_name: string;
+  sender_warehouse_phone: string;
+  sender_warehouse_city: string;
+  sender_warehouse_district: string;
+  sender_warehouse_address: string;
   // Manuel desi kademe tablosu
   desi_tiers: DesiTierForm[];
   // Carrier table
@@ -274,6 +285,11 @@ const emptyShipping: ShippingForm = {
   security_margin_percent: "10",
   packaging_buffer_try: "25",
   free_shipping_max_desi: "30",
+  sender_warehouse_name: "",
+  sender_warehouse_phone: "",
+  sender_warehouse_city: "",
+  sender_warehouse_district: "",
+  sender_warehouse_address: "",
   desi_tiers: DEFAULT_DESI_TIERS.map((tier) => ({
     min_desi: String(tier.min_desi),
     max_desi: tier.max_desi == null ? "" : String(tier.max_desi),
@@ -317,6 +333,8 @@ function normalizeGeliverStrategy(value: string | null | undefined): GeliverStra
 
 function normalizeShippingProvider(value: string | null | undefined): ShippingProvider {
   const v = (value ?? "").trim();
+  if (v === "webhook" || v === "custom" || v === "custom_rest") return "custom_webhook";
+  if (v === "manual_table" || v === "manual_desi" || v === "table") return "manual";
   return SHIPPING_PROVIDERS.some((p) => p.value === v) ? (v as ShippingProvider) : "geliver";
 }
 
@@ -415,6 +433,9 @@ function parseDesiTierForms(raw: unknown): DesiTierForm[] {
 function toShippingForm(d: StoreRow): ShippingForm {
   const rawTheme = record(d.theme_config);
   const shippingConfig = record(rawTheme["shipping_config"]);
+  const warehouse = record(shippingConfig["sender_warehouse"]);
+  const pricingMode = normalizeShippingPricingMode(str(shippingConfig["pricing_mode"]));
+  const provider = normalizeShippingProvider(str(shippingConfig["provider"]));
   return {
     shipping_fee: String(d.shipping_fee ?? 0),
     free_shipping_threshold: String(d.free_shipping_threshold ?? 0),
@@ -423,11 +444,20 @@ function toShippingForm(d: StoreRow): ShippingForm {
     geliver_sender_address_id: d.geliver_sender_address_id ?? "",
     geliver_strategy: normalizeGeliverStrategy(d.geliver_strategy),
     geliver_specific_carrier: d.geliver_specific_carrier ?? "",
-    shipping_provider: normalizeShippingProvider(str(shippingConfig["provider"])),
-    shipping_pricing_mode: normalizeShippingPricingMode(str(shippingConfig["pricing_mode"])),
+    shipping_provider:
+      pricingMode === "live_api" && provider !== "geliver" && provider !== "kargonomi" && provider !== "custom_webhook"
+        ? "geliver"
+        : provider,
+    shipping_pricing_mode: pricingMode,
     security_margin_percent: str(shippingConfig["security_margin_percent"], "10"),
     packaging_buffer_try: str(shippingConfig["packaging_buffer_try"], "25"),
     free_shipping_max_desi: str(shippingConfig["free_shipping_max_desi"], "30"),
+    sender_warehouse_name: str(warehouse["name"]) || str(warehouse["sender_name"]),
+    sender_warehouse_phone: str(warehouse["phone"]) || str(warehouse["sender_phone"]),
+    sender_warehouse_city: str(warehouse["city"]) || str(warehouse["sender_city"]),
+    sender_warehouse_district: str(warehouse["district"]) || str(warehouse["sender_district"]),
+    sender_warehouse_address:
+      str(warehouse["address"]) || str(warehouse["sender_address"]) || (d.sender_address ?? ""),
     desi_tiers: parseDesiTierForms(shippingConfig["desi_tiers"]),
     carriers: [],
   };
@@ -527,6 +557,25 @@ function SettingsPage() {
     load();
     return () => { cancelled = true; };
   }, []);
+
+  // Canlı kargo sağlayıcı ortam durumu (yalnızca Kargo sekmesinde)
+  const shippingProviderStatus = useQuery({
+    queryKey: ["admin", "shipping-provider-status"],
+    queryFn: () => getShippingProviderStatus(),
+    enabled: activeTab === "kargo",
+    staleTime: 30_000,
+    retry: false,
+  });
+
+  const testShippingConnection = useMutation({
+    mutationFn: () => testShippingProviderConnection(),
+    onSuccess: (result) => {
+      if (result.ok) toast.success(result.message);
+      else toast.error(result.error);
+      void shippingProviderStatus.refetch();
+    },
+    onError: (e) => toast.error(formatError(e)),
+  });
 
   // Generic setter for string fields
   const setField = <T extends Record<string, unknown>>(setter: React.Dispatch<React.SetStateAction<T>>, field: string) =>
@@ -692,6 +741,8 @@ function SettingsPage() {
         .sort((a, b) => a.min_desi - b.min_desi);
 
       const rawTheme = record(store.theme_config);
+      const existingShippingConfig = record(rawTheme["shipping_config"]);
+      const existingWarehouse = record(existingShippingConfig["sender_warehouse"]);
 
       const payload = {
         shipping_fee: fee,
@@ -705,12 +756,21 @@ function SettingsPage() {
           ...rawTheme,
           ...normalizeTheme(store.theme_config),
           shipping_config: {
+            ...existingShippingConfig,
             provider: shipping.shipping_provider,
             pricing_mode: shipping.shipping_pricing_mode,
             security_margin_percent: margin,
             packaging_buffer_try: packaging,
             free_shipping_max_desi: maxDesi,
             desi_tiers: desiTiers,
+            sender_warehouse: {
+              ...existingWarehouse,
+              name: shipping.sender_warehouse_name.trim(),
+              phone: shipping.sender_warehouse_phone.trim(),
+              city: shipping.sender_warehouse_city.trim(),
+              district: shipping.sender_warehouse_district.trim(),
+              address: shipping.sender_warehouse_address.trim(),
+            },
           },
         } as unknown as NonNullable<Json>,
       };
@@ -1203,13 +1263,31 @@ function SettingsPage() {
                 <Label htmlFor="shipping-provider">Kargo Sağlayıcı</Label>
                 <Select value={shipping.shipping_provider} onValueChange={(v) => setShipping((s) => ({ ...s, shipping_provider: normalizeShippingProvider(v) }))}>
                   <SelectTrigger id="shipping-provider"><SelectValue /></SelectTrigger>
-                  <SelectContent>{SHIPPING_PROVIDERS.map((p) => <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>)}</SelectContent>
+                  <SelectContent>
+                    {(shipping.shipping_pricing_mode === "live_api"
+                      ? SHIPPING_PROVIDERS.filter((p) => p.value === "geliver" || p.value === "kargonomi" || p.value === "custom_webhook")
+                      : SHIPPING_PROVIDERS
+                    ).map((p) => <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>)}
+                  </SelectContent>
                 </Select>
               </div>
 
               <div className="space-y-2 sm:col-span-2">
                 <Label htmlFor="shipping-pricing-mode">Kargo Ücretlendirme Modu</Label>
-                <Select value={shipping.shipping_pricing_mode} onValueChange={(v) => setShipping((s) => ({ ...s, shipping_pricing_mode: normalizeShippingPricingMode(v) }))}>
+                <Select
+                  value={shipping.shipping_pricing_mode}
+                  onValueChange={(v) => {
+                    const mode = normalizeShippingPricingMode(v);
+                    setShipping((s) => ({
+                      ...s,
+                      shipping_pricing_mode: mode,
+                      shipping_provider:
+                        mode === "live_api" && !["geliver", "kargonomi", "custom_webhook"].includes(s.shipping_provider)
+                          ? "geliver"
+                          : s.shipping_provider,
+                    }));
+                  }}
+                >
                   <SelectTrigger id="shipping-pricing-mode"><SelectValue /></SelectTrigger>
                   <SelectContent>{SHIPPING_PRICING_MODES.map((p) => <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>)}</SelectContent>
                 </Select>
@@ -1320,6 +1398,67 @@ function SettingsPage() {
               </p>
             </CardContent>
           </Card>
+
+          {shipping.shipping_pricing_mode === "live_api" && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Canlı Kargo API & Gönderici Deposu</CardTitle>
+                <CardDescription>
+                  API anahtarı ve uç nokta yalnızca sunucu ortam değişkenlerinden okunur
+                  (SHIPPING_API_KEY, SHIPPING_API_BASE_URL).
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-5 p-6 sm:grid-cols-2">
+                <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
+                  <span className="text-sm font-medium">Ortam Durumu:</span>
+                  {shippingProviderStatus.isLoading ? (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
+                      <Loader2 className="h-3 w-3 animate-spin" /> Kontrol ediliyor
+                    </span>
+                  ) : shippingProviderStatus.data?.configured ? (
+                    <span className="inline-flex items-center rounded-full border border-success/40 bg-success/15 px-2.5 py-0.5 text-xs font-medium text-success">
+                      Bağlı
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center rounded-full border border-destructive/30 bg-destructive/10 px-2.5 py-0.5 text-xs font-medium text-destructive">
+                      Env Eksik
+                    </span>
+                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => testShippingConnection.mutate()}
+                    disabled={testShippingConnection.isPending || saveShipping.isPending}
+                  >
+                    {testShippingConnection.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    Bağlantıyı Test Et
+                  </Button>
+                </div>
+
+                <F id="sender-warehouse-name" label="Depo Adı">
+                  <Input id="sender-warehouse-name" value={shipping.sender_warehouse_name} onChange={setField(setShipping, "sender_warehouse_name")} placeholder="Merkez Depo" />
+                </F>
+                <F id="sender-warehouse-phone" label="Depo Telefonu">
+                  <Input id="sender-warehouse-phone" value={shipping.sender_warehouse_phone} onChange={setField(setShipping, "sender_warehouse_phone")} placeholder="0850 000 00 00" />
+                </F>
+                <F id="sender-warehouse-city" label="Çıkış İli">
+                  <Input id="sender-warehouse-city" value={shipping.sender_warehouse_city} onChange={setField(setShipping, "sender_warehouse_city")} placeholder="İstanbul" />
+                </F>
+                <F id="sender-warehouse-district" label="Çıkış İlçesi">
+                  <Input id="sender-warehouse-district" value={shipping.sender_warehouse_district} onChange={setField(setShipping, "sender_warehouse_district")} placeholder="Kadıköy" />
+                </F>
+                <div className="sm:col-span-2">
+                  <F id="sender-warehouse-address" label="Depo Adresi">
+                    <Textarea id="sender-warehouse-address" rows={2} value={shipping.sender_warehouse_address} onChange={setField(setShipping, "sender_warehouse_address")} placeholder="Mahalle, sokak, no, ilçe / il" />
+                  </F>
+                </div>
+                <p className="text-xs text-muted-foreground sm:col-span-2">
+                  Bu bilgiler sağlayıcıya gönderici deposu olarak iletilir. Boş bırakılan depo adı ve telefonu mağaza ayarlarından tamamlanır.
+                </p>
+              </CardContent>
+            </Card>
+          )}
 
           <Card>
             <CardHeader>

@@ -1,9 +1,17 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { StoreProduct, StoreVariant, Spec } from "@/lib/store-data";
 import type { CartLine } from "@/lib/cart-math";
+import { fetchLiveShippingRates } from "@/lib/shipping-provider.functions";
 
 /** Shipping provider types from admin settings */
-export type ShippingProvider = "geliver" | "kargonomi" | "navlungo" | "shipentegra" | "manual";
+export type ShippingProvider =
+  | "geliver"
+  | "kargonomi"
+  | "navlungo"
+  | "shipentegra"
+  | "custom_webhook"
+  | "manual"
+  | "manual_table";
 
 /** Shipping pricing mode types */
 export type ShippingPricingMode = "fixed" | "manual_desi" | "live_api";
@@ -154,6 +162,23 @@ export function getVariantDesi(variant: StoreVariant, product: StoreProduct): nu
   return getProductDesi(product);
 }
 
+/** Calculate a single cart line's per-unit desi. */
+function getLineUnitDesi(
+  line: CartLine,
+  getProduct: (productId: string) => StoreProduct | undefined,
+  getVariant: (variantId: string) => StoreVariant | undefined
+): number {
+  if (line.variantId) {
+    const variant = getVariant(line.variantId);
+    const product = getProduct(line.productId);
+    if (variant && product) return getVariantDesi(variant, product);
+    if (product) return getProductDesi(product);
+    return 1;
+  }
+  const product = getProduct(line.productId);
+  return product ? getProductDesi(product) : 1;
+}
+
 /** Calculate total order desi from cart lines */
 export function calculateTotalOrderDesi(
   lines: CartLine[],
@@ -162,25 +187,67 @@ export function calculateTotalOrderDesi(
 ): number {
   let totalDesi = 0;
   for (const line of lines) {
-    const quantity = line.quantity;
-    let desi = 1;
-
-    if (line.variantId) {
-      const variant = getVariant(line.variantId);
-      const product = getProduct(line.productId);
-      if (variant && product) {
-        desi = getVariantDesi(variant, product);
-      } else if (product) {
-        desi = getProductDesi(product);
-      }
-    } else {
-      const product = getProduct(line.productId);
-      if (product) desi = getProductDesi(product);
-    }
-
-    totalDesi += desi * quantity;
+    totalDesi += getLineUnitDesi(line, getProduct, getVariant) * line.quantity;
   }
   return totalDesi;
+}
+
+/** Canlı API isteği için sepetteki satırları sağlayıcı sözleşmesine çevirir. */
+function buildLiveRateItems(
+  lines: CartLine[],
+  getProduct: (productId: string) => StoreProduct | undefined,
+  getVariant: (variantId: string) => StoreVariant | undefined
+): { items: Array<{ title: string; sku: string; quantity: number; desi: number; weight_kg: number }>; totalWeight: number } {
+  let totalWeight = 0;
+  const items = lines.map((line) => {
+    const unitDesi = getLineUnitDesi(line, getProduct, getVariant);
+    const quantity = Number(line.quantity) || 0;
+    const weight = unitDesi * quantity;
+    totalWeight += weight;
+    return {
+      title: line.title,
+      sku: "",
+      quantity,
+      desi: unitDesi,
+      weight_kg: unitDesi,
+    };
+  });
+  return { items, totalWeight };
+}
+
+/** Sessizce canlı teklif ister; sunucu/ortam hazır değilse `null` döner. */
+async function requestLiveShippingRate(params: {
+  lines: CartLine[];
+  city: string;
+  district: string;
+  totalDesi: number;
+  getProduct: (productId: string) => StoreProduct | undefined;
+  getVariant: (variantId: string) => StoreVariant | undefined;
+}): Promise<number | null> {
+  try {
+    const { items, totalWeight } = buildLiveRateItems(
+      params.lines,
+      params.getProduct,
+      params.getVariant
+    );
+    const rate = await fetchLiveShippingRates({
+      data: {
+        items,
+        city: params.city,
+        district: params.district,
+        totalDesi: params.totalDesi,
+        totalWeight,
+      },
+    });
+    if (!rate || !(rate.price > 0)) return null;
+    return rate.price;
+  } catch (error) {
+    console.error(
+      "[Shipping] Canlı kargo teklifi alınamadı:",
+      error instanceof Error ? error.message : String(error)
+    );
+    return null;
+  }
 }
 
 /** Get active carriers with their desi tiers from database */
@@ -373,6 +440,7 @@ export async function calculateShippingCost(params: {
   let baseCost = 0;
   let appliedMode = normalizePricingMode(shippingConfig.pricing_mode);
   let fallbackUsed = false;
+  let liveMarginIncluded = false;
 
   if (appliedMode === "fixed") {
     baseCost = fixedShippingFee;
@@ -381,16 +449,18 @@ export async function calculateShippingCost(params: {
       fallbackUsed = true;
     });
   } else if (appliedMode === "live_api") {
-    // Try live API first
-    const quote = await getLiveApiShippingQuote(
-      shippingConfig.provider,
-      totalDesi,
+    // Sunucu tarafı canlı API teklifi (güvenlik marjı sunucuda uygulanır).
+    const livePrice = await requestLiveShippingRate({
+      lines,
       city,
       district,
-      shippingConfig
-    );
-    if (quote.success && quote.price > 0) {
-      baseCost = quote.price;
+      totalDesi,
+      getProduct,
+      getVariant,
+    });
+    if (livePrice !== null && livePrice > 0) {
+      baseCost = livePrice;
+      liveMarginIncluded = true;
     } else {
       // Fallback to manual desi table, then fixed fee
       baseCost = await manualDesiCost(totalDesi, shippingConfig, defaultCarrierCode, () => {
@@ -404,8 +474,10 @@ export async function calculateShippingCost(params: {
     baseCost = fixedShippingFee;
   }
 
-  // 3. Apply security margin (%)
-  const securityMargin = Math.round(baseCost * (shippingConfig.security_margin_percent / 100) * 100) / 100;
+  // 3. Apply security margin (%) — canlı API fiyatında sunucu marjı zaten eklenmiştir.
+  const securityMargin = liveMarginIncluded
+    ? 0
+    : Math.round(baseCost * (shippingConfig.security_margin_percent / 100) * 100) / 100;
 
   // 4. Add packaging buffer (fixed ₺)
   const packagingBuffer = shippingConfig.packaging_buffer_try;
