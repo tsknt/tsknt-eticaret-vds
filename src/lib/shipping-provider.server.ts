@@ -1,14 +1,19 @@
 import type { Tables } from "@/integrations/supabase/types";
 import {
+  DEFAULT_GELIVER_BASE_URL,
+  geliverCarrierCode,
   isSenderWarehouseReady,
   normalizeLiveShippingProvider,
+  normalizePreferredCarrier,
   normalizeSenderWarehouse,
+  preferredCarrierLabel,
   roundShipmentMoney,
   SHIPPING_API_TIMEOUT_MS,
   type CreateShipmentLabelResult,
   type FetchLiveShippingRatesInput,
   type LiveShippingProviderId,
   type LiveShippingRate,
+  type PreferredCarrier,
   type SenderWarehouse,
   type ShippingProviderStatus,
   type TestShippingProviderResult,
@@ -24,6 +29,7 @@ type RuntimeShippingConfig = {
   provider: LiveShippingProviderId;
   pricing_mode: string;
   security_margin_percent: number;
+  preferred_carrier: PreferredCarrier;
   sender_warehouse: SenderWarehouse;
   contact_email: string;
   store_name: string;
@@ -93,6 +99,8 @@ async function readRuntimeShippingConfig(): Promise<RuntimeShippingConfig | null
   const provider =
     normalizeLiveShippingProvider(shipping["provider"]) ?? "manual_table";
   const env = shippingEnv();
+  const baseUrl =
+    env.baseUrl || (provider === "geliver" ? DEFAULT_GELIVER_BASE_URL : "");
 
   return {
     provider,
@@ -101,6 +109,9 @@ async function readRuntimeShippingConfig(): Promise<RuntimeShippingConfig | null
       numberOr(shipping["security_margin_percent"], 10),
       0,
       100,
+    ),
+    preferred_carrier: normalizePreferredCarrier(
+      shipping["preferred_carrier"] ?? shipping["preferredCarrier"],
     ),
     sender_warehouse: {
       ...warehouse,
@@ -114,7 +125,7 @@ async function readRuntimeShippingConfig(): Promise<RuntimeShippingConfig | null
     geliver_strategy: text(data.geliver_strategy) || "cheapest",
     geliver_specific_carrier: text(data.geliver_specific_carrier),
     api_key: env.apiKey,
-    base_url: env.baseUrl,
+    base_url: baseUrl,
   };
 }
 
@@ -168,7 +179,7 @@ async function postJson(
     if (payload === null) throw new Error("Kargo sağlayıcısı geçersiz yanıt döndü");
     return payload;
   } finally {
-    clearTimeout(timer);
+    globalThis.clearTimeout(timer);
   }
 }
 
@@ -214,22 +225,20 @@ function offerArrays(payload: unknown): Record<string, unknown>[] {
   return results;
 }
 
-function extractBestRate(payload: unknown): {
+type ExtractedRate = {
   price: number;
   carrier: string;
+  carrierCode: string;
   currency: string;
   estimatedDelivery: string | null;
-} | null {
+};
+
+function extractBestRate(payload: unknown): ExtractedRate | null {
   const offers = offerArrays(payload);
   const root = record(payload);
   const flatCandidates = [root, record(root["data"])];
 
-  let best: {
-    price: number;
-    carrier: string;
-    currency: string;
-    estimatedDelivery: string | null;
-  } | null = null;
+  let best: ExtractedRate | null = null;
 
   for (const offer of offers) {
     const price = pickNumber(offer, [
@@ -255,6 +264,13 @@ function extractBestRate(payload: unknown): {
         "company",
         "name",
       ]) || "Kargo";
+    const carrierCode = pickText(offer, [
+      "provider_code",
+      "providerCode",
+      "carrier_code",
+      "carrierCode",
+      "code",
+    ]);
     const currency = pickText(offer, ["currency", "currency_code", "currencyCode"]) || "TRY";
     const estimatedDelivery =
       pickText(offer, [
@@ -266,7 +282,7 @@ function extractBestRate(payload: unknown): {
         "averageEstimatedTimeHumanReadible",
       ]) || null;
     if (!best || price < best.price) {
-      best = { price, carrier, currency, estimatedDelivery };
+      best = { price, carrier, carrierCode, currency, estimatedDelivery };
     }
   }
 
@@ -288,6 +304,12 @@ function extractBestRate(payload: unknown): {
       carrier:
         pickText(candidate, ["carrier_name", "carrierName", "carrier", "provider_name"]) ||
         "Kargo",
+      carrierCode: pickText(candidate, [
+        "provider_code",
+        "providerCode",
+        "carrier_code",
+        "carrierCode",
+      ]),
       currency: pickText(candidate, ["currency", "currency_code"]) || "TRY",
       estimatedDelivery:
         pickText(candidate, [
@@ -305,13 +327,14 @@ function extractBestRate(payload: unknown): {
 async function requestRates(
   config: RuntimeShippingConfig,
   input: FetchLiveShippingRatesInput,
-): Promise<{ price: number; carrier: string; currency: string; estimatedDelivery: string | null }> {
+): Promise<ExtractedRate> {
   const payload = await postJson(
     rateEndpoint(config),
     {
       type: "rate",
       provider: config.provider,
       store_name: config.store_name,
+      preferred_carrier: config.preferred_carrier,
       sender: config.sender_warehouse,
       items: input.items,
       city: input.city,
@@ -357,6 +380,7 @@ export async function fetchBestLiveShippingRate(
     return {
       provider,
       carrier_name: best.carrier,
+      carrier_code: best.carrierCode,
       base_price: roundShipmentMoney(best.price),
       price: roundShipmentMoney(
         best.price * (1 + config.security_margin_percent / 100),
@@ -379,7 +403,8 @@ export async function getShippingProviderStatusServer(): Promise<ShippingProvide
   return {
     provider: config?.provider ?? "manual_table",
     pricing_mode: config?.pricing_mode ?? "fixed",
-    configured: Boolean(env.apiKey && env.baseUrl),
+    preferred_carrier: config?.preferred_carrier ?? "auto_cheapest",
+    configured: Boolean(env.apiKey),
     has_api_key: Boolean(env.apiKey),
     has_base_url: Boolean(env.baseUrl),
     sender_warehouse_ready: config
@@ -388,11 +413,54 @@ export async function getShippingProviderStatusServer(): Promise<ShippingProvide
   };
 }
 
-export async function testShippingProviderConnectionServer(): Promise<TestShippingProviderResult> {
+/**
+ * Geliver'e kimlik doğrulamalı, yan etkisiz bir GET isteği atarak bağlantıyı
+ * ve API anahtarını doğrular. 401/403 dışındaki HTTP yanıtları bağlantının
+ * kurulduğunu gösterir (404 dahil).
+ */
+async function probeGeliverConnection(
+  config: RuntimeShippingConfig,
+): Promise<TestShippingProviderResult> {
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), 5000);
+  const url = `${config.base_url}/shipments/00000000-0000-0000-0000-000000000000`;
+  try {
+    const response = await globalThis.fetch(url, {
+      method: "GET",
+      headers: {
+        accept: "application/json",
+        authorization: `Bearer ${config.api_key}`,
+      },
+      signal: controller.signal,
+    });
+    if (response.status === 401 || response.status === 403) {
+      return {
+        ok: false,
+        error: `Geliver kimlik doğrulaması başarısız (HTTP ${response.status})`,
+      };
+    }
+    return {
+      ok: true,
+      message: `Geliver bağlantısı kuruldu (HTTP ${response.status})`,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      error:
+        error instanceof Error
+          ? `Geliver bağlantı hatası: ${error.message}`
+          : "Geliver bağlantısı kurulamadı",
+    };
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
+}
+
+export async function testShippingConnectionServer(): Promise<TestShippingProviderResult> {
   const config = await readRuntimeShippingConfig();
   if (!config) return { ok: false, error: "Mağaza kargo ayarları okunamadı" };
   if (config.provider === "manual_table") {
-    return { ok: false, error: "Canlı API için Geliver, Kargonomi veya webhook seçin" };
+    return { ok: false, error: "Canlı API için Geliver veya özel webhook seçin" };
   }
   if (!config.api_key) {
     return { ok: false, error: "SHIPPING_API_KEY ortam değişkeni tanımlı değil" };
@@ -401,21 +469,8 @@ export async function testShippingProviderConnectionServer(): Promise<TestShippi
     return { ok: false, error: "SHIPPING_API_BASE_URL ortam değişkeni tanımlı değil" };
   }
 
-  // Geliver kendi REST sözleşmesini kullanır; teklif uç noktası yerine
-  // gerekli kimlik bilgileri ve gönderici adresi doğrulanır.
   if (config.provider === "geliver") {
-    const senderAddressId =
-      config.sender_warehouse.geliver_address_id || config.geliver_sender_address_id;
-    if (!senderAddressId) {
-      return {
-        ok: false,
-        error: "Geliver gönderici adres ID'si tanımlı değil",
-      };
-    }
-    return {
-      ok: true,
-      message: "Geliver yapılandırması hazır · API anahtarı ve gönderici adresi tanımlı",
-    };
+    return probeGeliverConnection(config);
   }
 
   try {
@@ -445,9 +500,21 @@ type ShipmentLabelData = {
   trackingUrl: string | null;
 };
 
-function extractShipmentLabel(payload: unknown, provider: string): ShipmentLabelData | null {
+function extractShipmentLabel(
+  payload: unknown,
+  provider: string,
+  fallbackCarrierName: string,
+): ShipmentLabelData | null {
   const root = record(payload);
-  const candidates = [root, record(root["data"]), record(root["shipment"])];
+  const data = record(root["data"]);
+  const candidates = [
+    root,
+    data,
+    record(root["shipment"]),
+    record(data["shipment"]),
+    record(root["transaction"]),
+    record(data["transaction"]),
+  ];
 
   for (const candidate of candidates) {
     const label = record(candidate["label"]);
@@ -469,6 +536,7 @@ function extractShipmentLabel(payload: unknown, provider: string): ShipmentLabel
         "provider_name",
         "providerName",
       ]) ||
+      fallbackCarrierName ||
       PROVIDER_LABELS[provider as Exclude<LiveShippingProviderId, "manual_table">] ||
       "Kargo";
     const barcodeUrl =
@@ -495,6 +563,13 @@ function orderDistrict(order: {
   shipping_address: string | null;
   city: string | null;
 }): string {
+  const city = text(order.city);
+  const cityParts = city
+    .split("/")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (cityParts.length >= 2) return cityParts[0] ?? "";
+
   const address = text(order.shipping_address);
   if (!address) return "";
   // Adresin ilk satırı çoğunlukla "İlçe / Mahalle" biçimindedir.
@@ -517,6 +592,7 @@ async function createGeliverLabel(
     tax_office: string | null;
     tax_number: string | null;
   },
+  preferredCarrier: PreferredCarrier,
 ): Promise<CreateShipmentLabelResult> {
   const {
     dispatchGeliverShipment,
@@ -531,6 +607,7 @@ async function createGeliverLabel(
       error: `Siparişin il bilgisi tanınamadı (${order.city ?? "boş"})`,
     };
   }
+
   if (config.geliver_strategy === "manual") {
     return {
       ok: false,
@@ -538,6 +615,11 @@ async function createGeliverLabel(
         "Geliver manuel strateji seçili. Kargo sekmesinden otomatik strateji seçin veya manuel etiket kullanın.",
     };
   }
+  // Sipariş detayındaki taşıyıcı seçimi mağaza stratejisini geçersiz kılar:
+  // belirli firma seçilmişse o firma, "otomatik" ise en ucuz teklif kullanılır.
+  const preferredCode = geliverCarrierCode(preferredCarrier);
+  const specificCarrier = preferredCode ?? undefined;
+
   const phone = normalizeGeliverPhone(order.customer_phone ?? "");
   if (!phone) return { ok: false, error: "Alıcı telefon numarası gerekli" };
   const email = text(order.customer_email) || config.contact_email;
@@ -558,8 +640,8 @@ async function createGeliverLabel(
       apiToken: config.api_key,
       baseUrl: config.base_url,
       senderAddressId,
-      strategy: config.geliver_strategy === "specific" ? "specific" : "cheapest",
-      specificCarrier: config.geliver_specific_carrier || undefined,
+      strategy: specificCarrier ? "specific" : "cheapest",
+      specificCarrier: specificCarrier || undefined,
       contactEmail: config.contact_email || undefined,
     },
     {
@@ -611,6 +693,7 @@ async function createWebhookLabel(
     tax_number: string | null;
   },
   items: Array<{ title: string; quantity: number; unit_price: number }>,
+  preferredCarrier: PreferredCarrier,
 ): Promise<CreateShipmentLabelResult> {
   if (config.provider === "manual_table") {
     return { ok: false, error: "Manuel tablo modunda otomatik barkod oluşturulamaz" };
@@ -626,6 +709,9 @@ async function createWebhookLabel(
   const payload = {
     type: "shipment",
     provider,
+    store_name: config.store_name,
+    preferred_carrier: preferredCarrier,
+    carrier_filter: geliverCarrierCode(preferredCarrier),
     order: {
       id: order.id,
       number: order.order_number,
@@ -667,7 +753,11 @@ async function createWebhookLabel(
     config.api_key,
     15000,
   );
-  const label = extractShipmentLabel(response, provider);
+  const label = extractShipmentLabel(
+    response,
+    provider,
+    preferredCarrier === "auto_cheapest" ? "" : preferredCarrierLabel(preferredCarrier),
+  );
   if (!label) {
     return {
       ok: false,
@@ -686,6 +776,7 @@ async function createWebhookLabel(
 
 export async function createShipmentLabelForOrder(
   orderId: string,
+  preferredCarrierInput?: PreferredCarrier,
 ): Promise<CreateShipmentLabelResult> {
   if (typeof orderId !== "string" || !orderId.trim()) {
     return { ok: false, error: "Sipariş kimliği gerekli" };
@@ -706,6 +797,10 @@ export async function createShipmentLabelForOrder(
   if (!config.base_url) {
     return { ok: false, error: "SHIPPING_API_BASE_URL ortam değişkeni tanımlı değil" };
   }
+
+  const preferredCarrier = normalizePreferredCarrier(
+    preferredCarrierInput ?? config.preferred_carrier,
+  );
 
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { data: order, error: orderError } = await supabaseAdmin
@@ -739,8 +834,8 @@ export async function createShipmentLabelForOrder(
   try {
     label =
       provider === "geliver"
-        ? await createGeliverLabel(config, order)
-        : await createWebhookLabel(config, order, items);
+        ? await createGeliverLabel(config, order, preferredCarrier)
+        : await createWebhookLabel(config, order, items, preferredCarrier);
   } catch (error) {
     return {
       ok: false,

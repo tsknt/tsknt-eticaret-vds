@@ -39,8 +39,13 @@ import { normalizeEmailProvider, type EmailProvider } from "@/lib/email";
 import { sendTestEmail } from "@/lib/email.functions";
 import {
   getShippingProviderStatus,
-  testShippingProviderConnection,
+  testShippingConnection,
 } from "@/lib/shipping-provider.functions";
+import {
+  PREFERRED_CARRIERS,
+  normalizePreferredCarrier,
+  type PreferredCarrier,
+} from "@/lib/shipping-provider";
 import { sendTestWhatsApp } from "@/lib/whatsapp.server";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -109,7 +114,7 @@ const DEFAULT_WHATSAPP_TEMPLATE =
 
 /** Shipping provider options for white-label configuration */
 const SHIPPING_PROVIDERS = [
-  { value: "geliver", label: "Geliver.io" },
+  { value: "geliver", label: "Geliver — Yurtiçi, Aras, DHL eCommerce, HepsiJET, Kolay Gelsin" },
   { value: "kargonomi", label: "Kargonomi" },
   { value: "custom_webhook", label: "Özel REST Webhook" },
   { value: "navlungo", label: "Navlungo" },
@@ -185,6 +190,7 @@ type ShippingForm = {
   // White-label shipping providers
   shipping_provider: ShippingProvider;
   shipping_pricing_mode: ShippingPricingMode;
+  shipping_preferred_carrier: PreferredCarrier;
   security_margin_percent: string;
   packaging_buffer_try: string;
   free_shipping_max_desi: string;
@@ -282,6 +288,7 @@ const emptyShipping: ShippingForm = {
   geliver_specific_carrier: "",
   shipping_provider: "geliver",
   shipping_pricing_mode: "fixed",
+  shipping_preferred_carrier: "auto_cheapest",
   security_margin_percent: "10",
   packaging_buffer_try: "25",
   free_shipping_max_desi: "30",
@@ -449,6 +456,9 @@ function toShippingForm(d: StoreRow): ShippingForm {
         ? "geliver"
         : provider,
     shipping_pricing_mode: pricingMode,
+    shipping_preferred_carrier: normalizePreferredCarrier(
+      shippingConfig["preferred_carrier"] ?? shippingConfig["preferredCarrier"],
+    ),
     security_margin_percent: str(shippingConfig["security_margin_percent"], "10"),
     packaging_buffer_try: str(shippingConfig["packaging_buffer_try"], "25"),
     free_shipping_max_desi: str(shippingConfig["free_shipping_max_desi"], "30"),
@@ -568,7 +578,7 @@ function SettingsPage() {
   });
 
   const testShippingConnection = useMutation({
-    mutationFn: () => testShippingProviderConnection(),
+    mutationFn: () => testShippingConnection(),
     onSuccess: (result) => {
       if (result.ok) toast.success(result.message);
       else toast.error(result.error);
@@ -759,6 +769,7 @@ function SettingsPage() {
             ...existingShippingConfig,
             provider: shipping.shipping_provider,
             pricing_mode: shipping.shipping_pricing_mode,
+            preferred_carrier: shipping.shipping_preferred_carrier,
             security_margin_percent: margin,
             packaging_buffer_try: packaging,
             free_shipping_max_desi: maxDesi,
@@ -1417,11 +1428,11 @@ function SettingsPage() {
                     </span>
                   ) : shippingProviderStatus.data?.configured ? (
                     <span className="inline-flex items-center rounded-full border border-success/40 bg-success/15 px-2.5 py-0.5 text-xs font-medium text-success">
-                      Bağlı
+                      API Anahtarı Bağlı
                     </span>
                   ) : (
                     <span className="inline-flex items-center rounded-full border border-destructive/30 bg-destructive/10 px-2.5 py-0.5 text-xs font-medium text-destructive">
-                      Env Eksik
+                      SHIPPING_API_KEY Eksik
                     </span>
                   )}
                   <Button
@@ -1434,6 +1445,26 @@ function SettingsPage() {
                     {testShippingConnection.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                     Bağlantıyı Test Et
                   </Button>
+                </div>
+
+                <div className="space-y-2 sm:col-span-2">
+                  <Label htmlFor="shipping-preferred-carrier">Varsayılan Taşıyıcı Tercihi</Label>
+                  <Select
+                    value={shipping.shipping_preferred_carrier}
+                    onValueChange={(v) =>
+                      setShipping((s) => ({ ...s, shipping_preferred_carrier: normalizePreferredCarrier(v) }))
+                    }
+                  >
+                    <SelectTrigger id="shipping-preferred-carrier"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {PREFERRED_CARRIERS.map((carrier) => (
+                        <SelectItem key={carrier.value} value={carrier.value}>{carrier.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    Sipariş detayında farklı bir taşıyıcı seçilmezse bu tercih kullanılır. Otomatik seçenek en ucuz teklifi alır.
+                  </p>
                 </div>
 
                 <F id="sender-warehouse-name" label="Depo Adı">

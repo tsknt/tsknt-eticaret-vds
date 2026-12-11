@@ -5,7 +5,7 @@ import {
   createShipmentLabelForOrder,
   fetchBestLiveShippingRate,
   getShippingProviderStatusServer,
-  testShippingProviderConnectionServer,
+  testShippingConnectionServer,
 } from "@/lib/shipping-provider.server";
 import type {
   CreateShipmentLabelResult,
@@ -30,7 +30,19 @@ const liveRatesSchema = z.object({
   totalWeight: z.number().min(0).max(1000000).optional().default(0),
 });
 
-const orderIdSchema = z.object({ orderId: z.string().uuid() });
+const preferredCarrierSchema = z.enum([
+  "auto_cheapest",
+  "yurtici",
+  "aras",
+  "dhl_ecommerce",
+  "hepsijet",
+  "kolaygelsin",
+]);
+
+const orderIdSchema = z.object({
+  orderId: z.string().uuid(),
+  preferredCarrier: preferredCarrierSchema.optional(),
+});
 
 /**
  * Storefront ve ödeme akışı için canlı kargo teklifi. Kimlik bilgisi ve
@@ -56,7 +68,7 @@ export const getShippingProviderStatus = createServerFn({ method: "POST" })
   });
 
 /** Admin panelindeki "Bağlantıyı Test Et" eylemi. */
-export const testShippingProviderConnection = createServerFn({ method: "POST" })
+export const testShippingConnection = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }): Promise<TestShippingProviderResult> => {
     const { data: isAdmin } = await context.supabase.rpc("has_role", {
@@ -64,7 +76,7 @@ export const testShippingProviderConnection = createServerFn({ method: "POST" })
       _role: "admin",
     });
     if (!isAdmin) throw new Error("Bu işlem için yönetici yetkisi gerekli");
-    return testShippingProviderConnectionServer();
+    return testShippingConnectionServer();
   });
 
 /** Admin-only: seçili sağlayıcıda gönderi oluşturur ve siparişe işler. */
@@ -77,5 +89,5 @@ export const createShipmentLabel = createServerFn({ method: "POST" })
       _role: "admin",
     });
     if (!isAdmin) throw new Error("Bu işlem için yönetici yetkisi gerekli");
-    return createShipmentLabelForOrder(data.orderId);
+    return createShipmentLabelForOrder(data.orderId, data.preferredCarrier);
   });

@@ -28,6 +28,11 @@ import {
   type GeliverOfferItem,
 } from "@/lib/geliver.functions";
 import { createShipmentLabel } from "@/lib/shipping-provider.functions";
+import {
+  PREFERRED_CARRIERS,
+  normalizePreferredCarrier,
+  type PreferredCarrier,
+} from "@/lib/shipping-provider";
 import { ADMIN_ORDER_STATUSES, updateOrderStatusAdmin } from "@/lib/admin-orders.functions";
 import {
   AlertDialog,
@@ -244,10 +249,14 @@ function OrderDialog({ order, isFullAdmin, onClose }: { order: Order; isFullAdmi
     onError: (e: Error) => toast.error(e.message),
   });
 
+  // Sipariş detayında seçilen taşıyıcı; boş bırakılırsa mağaza varsayılanı kullanılır.
+  const [liveCarrier, setLiveCarrier] = useState<PreferredCarrier>("auto_cheapest");
+
   // Yönetici kargo ayarlarındaki sağlayıcı (Geliver / Kargonomi / özel webhook)
   // üzerinden barkod oluşturur; başarıda form ve sipariş kaydı güncellenir.
   const createLiveLabel = useMutation({
-    mutationFn: async () => createShipmentLabel({ data: { orderId: order.id } }),
+    mutationFn: async () =>
+      createShipmentLabel({ data: { orderId: order.id, preferredCarrier: liveCarrier } }),
     onSuccess: (res) => {
       if (!res.ok) { toast.error(res.error); return; }
       toast.success(`${res.cargo_company} canlı kargo barkodu oluşturuldu`);
@@ -577,7 +586,7 @@ function OrderDialog({ order, isFullAdmin, onClose }: { order: Order; isFullAdmi
 
         {isFullAdmin && !order.barcode_url && (
           <section className="space-y-3 rounded-lg border border-primary/25 bg-primary/5 p-4" aria-label="Canlı kargo barkodu">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-end justify-between gap-3">
               <div className="flex items-center gap-2">
                 <Package className="h-5 w-5" />
                 <div>
@@ -587,14 +596,30 @@ function OrderDialog({ order, isFullAdmin, onClose }: { order: Order; isFullAdmi
                   </p>
                 </div>
               </div>
-              <Button
-                type="button"
-                onClick={() => createLiveLabel.mutate()}
-                disabled={createLiveLabel.isPending || order.status === "cancelled" || order.status === "refunded"}
-              >
-                {createLiveLabel.isPending ? <Loader2 className="animate-spin" /> : <Package />}
-                Canlı Kargo Barkodu Oluştur
-              </Button>
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="live-carrier" className="text-xs">Taşıyıcı</Label>
+                  <Select
+                    value={liveCarrier}
+                    onValueChange={(v) => setLiveCarrier(normalizePreferredCarrier(v))}
+                  >
+                    <SelectTrigger id="live-carrier" className="w-56"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {PREFERRED_CARRIERS.map((carrier) => (
+                        <SelectItem key={carrier.value} value={carrier.value}>{carrier.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <Button
+                  type="button"
+                  onClick={() => createLiveLabel.mutate()}
+                  disabled={createLiveLabel.isPending || order.status === "cancelled" || order.status === "refunded"}
+                >
+                  {createLiveLabel.isPending ? <Loader2 className="animate-spin" /> : <Package />}
+                  Canlı Kargo Barkodu Oluştur
+                </Button>
+              </div>
             </div>
           </section>
         )}

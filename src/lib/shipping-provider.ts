@@ -8,23 +8,55 @@
 
 export type LiveShippingProviderId =
   | "geliver"
-  | "kargonomi"
   | "custom_webhook"
+  | "kargonomi"
   | "manual_table";
 
+/** Tercih edilen taşıyıcı filtresi. `auto_cheapest` en ucuz teklifi seçer. */
+export type PreferredCarrier =
+  | "auto_cheapest"
+  | "yurtici"
+  | "aras"
+  | "dhl_ecommerce"
+  | "hepsijet"
+  | "kolaygelsin";
+
+/**
+ * Admin panelinde ve sipariş detayında kullanılan taşıyıcı tercihleri.
+ * `geliverCode`, Geliver'in `providerCode` filtresiyle eşleşen mağaza kodudur.
+ */
+export const PREFERRED_CARRIERS: ReadonlyArray<{
+  value: PreferredCarrier;
+  label: string;
+  geliverCode: string | null;
+}> = [
+  { value: "auto_cheapest", label: "Otomatik En Uygun Fiyat", geliverCode: null },
+  { value: "yurtici", label: "Yurtiçi Kargo", geliverCode: "yurtici" },
+  { value: "aras", label: "Aras Kargo", geliverCode: "aras" },
+  { value: "dhl_ecommerce", label: "DHL eCommerce (MNG)", geliverCode: "mng_dhl" },
+  { value: "hepsijet", label: "HepsiJET", geliverCode: "hepsijet" },
+  { value: "kolaygelsin", label: "Kolay Gelsin", geliverCode: "kolaygelsin" },
+];
+
 export const LIVE_SHIPPING_PROVIDERS: ReadonlyArray<{
-  value: Exclude<LiveShippingProviderId, "manual_table">;
+  value: Exclude<LiveShippingProviderId, "manual_table" | "kargonomi">;
   label: string;
 }> = [
-  { value: "geliver", label: "Geliver" },
-  { value: "kargonomi", label: "Kargonomi" },
+  {
+    value: "geliver",
+    label: "Geliver — Yurtiçi, Aras, DHL eCommerce, HepsiJET, Kolay Gelsin",
+  },
   { value: "custom_webhook", label: "Özel REST Webhook" },
 ];
 
 /** Canlı API isteği için makul bir sessiz fallback süresi. */
 export const SHIPPING_API_TIMEOUT_MS = 3000;
 
+/** Geliver'in varsayılan REST tabanı (SHIPPING_API_BASE_URL tanımlı değilse). */
+export const DEFAULT_GELIVER_BASE_URL = "https://api.geliver.io/api/v1";
+
 export type SenderWarehouse = {
+  /** Gönderici adı / ünvanı. */
   name: string;
   phone: string;
   city: string;
@@ -53,12 +85,18 @@ export type FetchLiveShippingRatesInput = {
 export type LiveShippingRate = {
   provider: Exclude<LiveShippingProviderId, "manual_table">;
   carrier_name: string;
+  carrier_code: string;
   /** Sağlayıcıdan gelen, güvenlik marjı eklenmemiş fiyat. */
   base_price: number;
   /** Güvenlik marjı eklenmiş nihai fiyat. */
   price: number;
   currency: string;
   estimated_delivery: string | null;
+};
+
+export type CreateShipmentLabelInput = {
+  orderId: string;
+  preferredCarrier?: PreferredCarrier | undefined;
 };
 
 export type CreateShipmentLabelResult =
@@ -75,6 +113,7 @@ export type CreateShipmentLabelResult =
 export type ShippingProviderStatus = {
   provider: LiveShippingProviderId;
   pricing_mode: string;
+  preferred_carrier: PreferredCarrier;
   configured: boolean;
   has_api_key: boolean;
   has_base_url: boolean;
@@ -108,10 +147,24 @@ export function normalizeLiveShippingProvider(value: unknown): LiveShippingProvi
   return null;
 }
 
+export function normalizePreferredCarrier(value: unknown): PreferredCarrier {
+  const v = text(value).toLocaleLowerCase("tr");
+  const match = PREFERRED_CARRIERS.find((carrier) => carrier.value === v);
+  return match?.value ?? "auto_cheapest";
+}
+
+export function preferredCarrierLabel(value: PreferredCarrier): string {
+  return PREFERRED_CARRIERS.find((carrier) => carrier.value === value)?.label ?? "Otomatik En Uygun Fiyat";
+}
+
+export function geliverCarrierCode(value: PreferredCarrier): string | null {
+  return PREFERRED_CARRIERS.find((carrier) => carrier.value === value)?.geliverCode ?? null;
+}
+
 export function normalizeSenderWarehouse(raw: unknown): SenderWarehouse {
   const value = record(raw);
   return {
-    name: text(value["name"]) || text(value["sender_name"]),
+    name: text(value["name"]) || text(value["sender_name"]) || text(value["company_name"]),
     phone: text(value["phone"]) || text(value["sender_phone"]),
     city: text(value["city"]) || text(value["sender_city"]),
     district: text(value["district"]) || text(value["sender_district"]),
